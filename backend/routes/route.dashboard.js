@@ -91,6 +91,31 @@ router.get('/', authMiddleware, async (req, res) => {
       { $limit: 5 }
     ]);
 
+    // Unlisted items sold that are NOT yet recorded in Inventory
+    const salesWithUnlisted = await Sale.find({
+      items: { $elemMatch: { isUnlisted: true, isRecordedInInventory: { $ne: true } } },
+    }).sort({ saleDate: -1 });
+
+    const unlistedSoldItems = [];
+    for (const sale of salesWithUnlisted) {
+      for (const item of sale.items) {
+        if (item.isUnlisted && !item.isRecordedInInventory) {
+          unlistedSoldItems.push({
+            saleId: sale._id,
+            itemId: item._id,
+            invoiceNumber: sale.invoiceNumber,
+            saleDate: sale.saleDate,
+            customerName: sale.customerName,
+            productName: item.productName,
+            unit: item.unit || 'pcs',
+            quantity: item.quantity,
+            sellingPrice: item.sellingPrice,
+            totalRevenue: item.totalRevenue,
+          });
+        }
+      }
+    }
+
     res.json({
       inventory: {
         totalSKUs,
@@ -111,6 +136,7 @@ router.get('/', authMiddleware, async (req, res) => {
       pendingDues: pendingDues[0]?.totalDue || 0,
       recentSales,
       topProducts,
+      unlistedSoldItems,
     });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });

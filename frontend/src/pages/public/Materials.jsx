@@ -6,15 +6,6 @@ import { Package } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 
-const DEFAULT_MATERIALS = [
-  { _id: '1', name: 'Autoclaved Aerated Concrete (AAC) Blocks', category: 'Masonry', brand: 'Ual Kon Crete / Rashmi / Joyce / Biltech', description: 'The modern standard for high-rise construction. Lightweight, heat-resistant, and eco-friendly. We are the exclusive authorized supplier for major projects in Midnapore.', tag: 'Exclusive' },
-  { _id: '2', name: 'Liquid Waterproofing', category: 'Waterproofing', brand: 'MYK Arment', description: 'Advanced liquid waterproofing solution. Ideal for roofs, terraces, and basements. Provides a seamless, durable barrier against water ingress.', tag: 'Premium' },
-  { _id: '3', name: 'Tile Adhesives & Grouts', category: 'Finishing', brand: 'MYK Laticrete', description: 'Premium tile adhesives and grouts. Engineered for superior bonding, flexibility, and durability. Perfect for both indoor and outdoor applications.', tag: 'Premium' },
-  { _id: '4', name: 'Glass Fiber Mesh', category: 'Reinforcement', brand: 'Local', description: 'High-strength glass fiber mesh for crack prevention and structural reinforcement. Ideal for plastering, flooring, and waterproofing applications.', tag: '' },
-  { _id: '5', name: 'Redemix Plaster', category: 'Plaster', brand: 'Konarak / Rashmi', description: 'Pre-mixed plaster for smooth and durable finishes. Suitable for both interior and exterior applications. Saves time and ensures consistent quality.', tag: '' },
-  { _id: '6', name: 'Breeze Block', category: 'Masonry', brand: 'Local', description: 'Cost-effective alternative to traditional bricks. Made from a mix of cement, sand, and lightweight aggregates. Ideal for non-load-bearing walls and partitions.', tag: '' },
-];
-
 const TAG_COLORS = {
   Exclusive: { bg: 'rgba(101,163,13,0.15)', color: 'var(--color-lime-dark)' },
   Premium: { bg: 'rgba(59,130,246,0.15)', color: '#60a5fa' },
@@ -25,13 +16,13 @@ const TAG_COLORS = {
 
 export default function Materials() {
   const { openImage } = useImageModal();
-  const [materials, setMaterials] = useState(DEFAULT_MATERIALS);
+  const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     axios.get('/api/materials')
-      .then(r => { if (r.data.length > 0) setMaterials(r.data); })
-      .catch(() => {})
+      .then(r => setMaterials(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setMaterials([]))
       .finally(() => setLoading(false));
   }, []);
 
@@ -61,61 +52,74 @@ export default function Materials() {
       {/* Grid */}
       <section style={{ padding: '20px 24px 100px' }}>
         <div style={{ maxWidth: 1280, margin: '0 auto' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
-            {materials.map((m, i) => {
-              const tagStyle = TAG_COLORS[m.tag] || TAG_COLORS[''];
-              return (
-                <motion.div key={m._id} className="glass-card" style={{ padding: 20, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
-                  initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }} transition={{ delay: i * 0.06, duration: 0.5 }}
-                  whileHover={{ y: -6, transition: { duration: 0.2 } }}
-                >
-                  {m.tag && (
-                    <div style={{ position: 'absolute', top: 28, right: 28, padding: '4px 12px', borderRadius: 100, fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.05em', background: tagStyle.bg, color: tagStyle.color, zIndex: 10 }}>
-                      {m.tag}
-                    </div>
-                  )}
-                  {m.imageUrl ? (
-                    <div
-                      style={{
-                        width: '100%',
-                        height: 220,
-                        borderRadius: 8,
-                        overflow: 'hidden',
-                        marginBottom: 20,
-                        background: 'var(--color-surface)',
-                        flexShrink: 0,
-                        cursor: 'zoom-in',
-                      }}
-                      onClick={() => openImage(getImageUrl(m.imageUrl), m.name, `${m.category || ''} • ${m.brand || ''}`)}
-                      title="Click to view full image"
-                    >
-                      <img
-                        src={getImageUrl(m.imageUrl)}
-                        alt={m.name}
-                        onError={handleImageError}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.5s ease' }}
-                        onMouseOver={e => e.currentTarget.style.transform = 'scale(1.05)'}
-                        onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}
-                      />
-                    </div>
-                  ) : (
-                    <div style={{ width: 48, height: 48, borderRadius: 12, background: 'rgba(101,163,13,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}>
-                      <Package size={24} color="var(--color-lime-dark)" />
-                    </div>
-                  )}
-                  <div style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.1em', color: 'var(--color-lime-dark)', textTransform: 'uppercase', marginBottom: 8 }}>{m.category}</div>
-                  <h3 style={{ fontWeight: 700, fontSize: '1.05rem', marginBottom: 10, lineHeight: 1.4 }}>{m.name}</h3>
-                  <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem', lineHeight: 1.7, marginBottom: 16, flex: 1 }}>{m.description}</p>
-                  {m.brand && (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--color-ash)', padding: '6px 12px', background: 'rgba(0,0,0,0.04)', borderRadius: 6, display: 'inline-block', alignSelf: 'flex-start' }}>
-                      {m.brand}
-                    </div>
-                  )}
-                </motion.div>
-              );
-            })}
-          </div>
+          {loading ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
+              {Array(3).fill(0).map((_, i) => (
+                <div key={i} className="skeleton" style={{ height: 320, borderRadius: 16 }} />
+              ))}
+            </div>
+          ) : materials.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '70px 24px', color: 'var(--color-ash)' }}>
+              <Package size={48} style={{ margin: '0 auto 16px', opacity: 0.3 }} />
+              <p>Materials catalog will appear here once published by the owner.</p>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
+              {materials.map((m, i) => {
+                const tagStyle = TAG_COLORS[m.tag] || TAG_COLORS[''];
+                return (
+                  <motion.div key={m._id} className="glass-card" style={{ padding: 20, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+                    initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }} transition={{ delay: i * 0.06, duration: 0.5 }}
+                    whileHover={{ y: -6, transition: { duration: 0.2 } }}
+                  >
+                    {m.tag && (
+                      <div style={{ position: 'absolute', top: 28, right: 28, padding: '4px 12px', borderRadius: 100, fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.05em', background: tagStyle.bg, color: tagStyle.color, zIndex: 10 }}>
+                        {m.tag}
+                      </div>
+                    )}
+                    {m.imageUrl ? (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: 220,
+                          borderRadius: 8,
+                          overflow: 'hidden',
+                          marginBottom: 20,
+                          background: 'var(--color-surface)',
+                          flexShrink: 0,
+                          cursor: 'zoom-in',
+                        }}
+                        onClick={() => openImage(getImageUrl(m.imageUrl), m.name, `${m.category || ''} • ${m.brand || ''}`)}
+                        title="Click to view full image"
+                      >
+                        <img
+                          src={getImageUrl(m.imageUrl)}
+                          alt={m.name}
+                          onError={handleImageError}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.5s ease' }}
+                          onMouseOver={e => e.currentTarget.style.transform = 'scale(1.05)'}
+                          onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{ width: 48, height: 48, borderRadius: 12, background: 'rgba(101,163,13,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}>
+                        <Package size={24} color="var(--color-lime-dark)" />
+                      </div>
+                    )}
+                    <div style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.1em', color: 'var(--color-lime-dark)', textTransform: 'uppercase', marginBottom: 8 }}>{m.category}</div>
+                    <h3 style={{ fontWeight: 700, fontSize: '1.05rem', marginBottom: 10, lineHeight: 1.4 }}>{m.name}</h3>
+                    <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem', lineHeight: 1.7, marginBottom: 16, flex: 1 }}>{m.description}</p>
+                    {m.brand && (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--color-ash)', padding: '6px 12px', background: 'rgba(0,0,0,0.04)', borderRadius: 6, display: 'inline-block', alignSelf: 'flex-start' }}>
+                        {m.brand}
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Contact CTA */}
           <motion.div style={{ textAlign: 'center', marginTop: 80 }}

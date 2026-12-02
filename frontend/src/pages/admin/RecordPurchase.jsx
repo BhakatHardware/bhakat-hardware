@@ -20,7 +20,6 @@ export default function RecordPurchase() {
   const [supplierName, setSupplierName] = useState('');
   const [supplierPhone, setSupplierPhone] = useState('');
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState('');
-  const [discount, setDiscount] = useState(0);
   const [shippingCost, setShippingCost] = useState(0);
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [paymentStatus, setPaymentStatus] = useState('Paid');
@@ -130,7 +129,7 @@ export default function RecordPurchase() {
     (s, item) => s + Number(item.purchasePrice || 0) * Number(item.quantity || 0),
     0
   );
-  const totalAmount = Math.max(0, subtotal - Number(discount || 0) + Number(shippingCost || 0));
+  const totalAmount = Math.max(0, subtotal + Number(shippingCost || 0));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -147,7 +146,6 @@ export default function RecordPurchase() {
           purchasePrice: Number(i.purchasePrice || 0),
           sellingPrice: i.sellingPrice !== '' ? Number(i.sellingPrice) : undefined,
         })),
-        discount: Number(discount || 0),
         shippingCost: Number(shippingCost || 0),
         paymentMode,
         paymentStatus,
@@ -168,7 +166,6 @@ export default function RecordPurchase() {
     setSupplierName('');
     setSupplierPhone('');
     setSupplierInvoiceNo('');
-    setDiscount(0);
     setShippingCost(0);
     setPaymentMode('Cash');
     setPaymentStatus('Paid');
@@ -420,16 +417,6 @@ export default function RecordPurchase() {
                   onChange={(e) => setShippingCost(e.target.value)}
                 />
               </div>
-              <div>
-                <label className="input-label">Supplier Discount (₹)</label>
-                <input
-                  className="input-field"
-                  type="number"
-                  min="0"
-                  value={discount}
-                  onChange={(e) => setDiscount(e.target.value)}
-                />
-              </div>
             </div>
 
             <div style={{ marginBottom: 16 }}>
@@ -442,7 +429,6 @@ export default function RecordPurchase() {
               <div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--color-ash)' }}>Subtotal: {fmt(subtotal)}</div>
                 {Number(shippingCost) > 0 && <div style={{ fontSize: '0.8rem', color: 'var(--color-ash)' }}>Freight: +{fmt(shippingCost)}</div>}
-                {Number(discount) > 0 && <div style={{ fontSize: '0.8rem', color: '#16a34a' }}>Discount: -{fmt(discount)}</div>}
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>Total Purchase Cost</div>

@@ -1,17 +1,15 @@
 import axios from 'axios';
 
 /**
- * Thermal Receipt Printer Utility
- * Tuned for: ATPOS HL-300 80mm (3-Inch) USB + LAN ESC/POS Thermal Printer with Auto Cutter
- * Also supports 58mm mode if needed.
+ * USB-Only Direct Thermal Receipt Printer Utility
+ * Built for: ATPOS HL-300 80mm (3-Inch) USB Thermal Receipt Printer (ESC/POS + Auto Cutter)
  *
- * Connection Modes:
- * 1. USB Driver / System Print (80mm CSS @page via hidden iframe — triggers Auto Cutter via driver)
- * 2. LAN Network Direct Print (TCP Port 9100 via local backend -> raw ESC/POS + Auto Cutter)
- * 3. USB Direct ESC/POS (WebUSB Printer Class 0x07 / Web Serial COM port)
+ * Prints raw ESC/POS bytes directly to USB with ZERO browser print dialog (no A4 dialog):
+ * 1. Primary: Local Windows USB Spooler (POST /api/printer/usb -> Win32 RAW write)
+ * 2. Fallback: Chrome WebUSB (navigator.usb -> USB Printer OUT endpoint)
  */
 
-const SETTINGS_KEY = 'bh_printer_settings_v2';
+const SETTINGS_KEY = 'bh_printer_settings_usb_v1';
 
 export const DEFAULT_PRINTER_SETTINGS = {
   shopName: 'BHAKAT HARDWARE',
@@ -20,10 +18,9 @@ export const DEFAULT_PRINTER_SETTINGS = {
   phone: '+91 91537 60277',
   footer: 'Thank you for your business! Visit Again.',
   paperWidth: '80mm', // '80mm' (48 chars - ATPOS HL-300) or '58mm' (32 chars)
-  lanIp: '192.168.1.87', // Typical default LAN IP for 80mm POS printers
-  lanPort: 9100,
+  usbPrinterName: 'auto', // 'auto' or exact Windows USB printer name
+  usbMode: 'windows', // 'windows' (Windows USB Driver RAW) | 'webusb' (Chrome WebUSB)
   autoCut: true,
-  baudRate: 9600,
 };
 
 export const getPrinterSettings = () => {
@@ -40,16 +37,13 @@ export const savePrinterSettings = (settings) => {
   return merged;
 };
 
-// Format number cleanly for ESC/POS (ASCII safe: "Rs.1,250")
 export const fmtRs = (n) => {
   const num = Number(n || 0);
   return `Rs.${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 };
 
-// Compact number without Rs. for tight table columns
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
-// Format date cleanly
 const fmtDate = (d) => {
   const dt = d ? new Date(d) : new Date();
   return dt.toLocaleString('en-IN', {
@@ -61,7 +55,6 @@ const fmtDate = (d) => {
   });
 };
 
-// Sanitize text for ESC/POS ASCII ROM
 const toAscii = (str) =>
   String(str ?? '')
     .replace(/₹/g, 'Rs.')
@@ -78,7 +71,7 @@ const padLeft = (str, len) => {
   return s.length >= len ? s.slice(0, len) : ' '.repeat(len - s.length) + s;
 };
 
-// ESC/POS byte constants
+// ESC/POS constants
 const ESC = 0x1b;
 const GS = 0x1d;
 const LF = 0x0a;
@@ -134,10 +127,8 @@ class EscPosBuilder {
     return this.line(`${trimmedLeft}${' '.repeat(spaces)}${r}`);
   }
 
-  // 4-column table row for 80mm (48 chars): Item(21) + Qty(6) + Rate(9) + Amt(10) + gaps(2) = 48
   tableRow(name, qty, rate, amt) {
     if (this.charsPerLine < 44) {
-      // Fallback for 58mm
       this.wrapText(name);
       return this.row(`  ${qty} x ${rate}`, amt);
     }
@@ -184,8 +175,7 @@ class EscPosBuilder {
 
   cut() {
     if (!this.autoCut) return this;
-    // GS V 66 3 -> Feed & Auto-Cut (ATPOS HL-300 standard ESC/POS partial cut)
-    return this.raw([GS, 0x56, 0x42, 0x03]);
+    return this.raw([GS, 0x56, 0x42, 0x03]); // Feed & Auto-Cut (ATPOS HL-300)
   }
 
   build() {
@@ -208,9 +198,6 @@ function appendStoreHeader(b, settings) {
   b.hr('=');
 }
 
-/**
- * Build raw ESC/POS bytes for a Sale Receipt (80mm ATPOS HL-300)
- */
 export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
@@ -228,21 +215,10 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
     const qty = Number(item.quantity || 0);
     const rate = Number(item.sellingPrice || 0);
     const total = Number(item.totalRevenue ?? qty * rate);
-    b.tableRow(
-      `${idx + 1}. ${item.productName}`,
-      String(qty),
-      fmtNum(rate),
-      fmtNum(total)
-    );
+    b.tableRow(`${idx + 1}. ${item.productName}`, String(qty), fmtNum(rate), fmtNum(total));
   });
 
   b.hr('-');
-  b.row('Subtotal:', fmtRs(sale.subtotal ?? sale.totalAmount));
-  if (Number(sale.discount) > 0) {
-    b.row('Discount:', `-${fmtRs(sale.discount)}`);
-  }
-  b.hr('=');
-
   b.bold(true).size('tall');
   b.row('GRAND TOTAL:', fmtRs(sale.totalAmount));
   b.size('normal').bold(false);
@@ -268,9 +244,6 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   return b.build();
 }
 
-/**
- * Build raw ESC/POS bytes for Customer Ledger (Debt / Payment Statement)
- */
 export function buildLedgerEscPosBytes(debt, settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
@@ -321,9 +294,6 @@ export function buildLedgerEscPosBytes(debt, settings = getPrinterSettings()) {
   return b.build();
 }
 
-/**
- * Build raw ESC/POS bytes for All Pending Market Dues Summary
- */
 export function buildAllLedgerSummaryEscPosBytes(debts, settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
@@ -352,9 +322,6 @@ export function buildAllLedgerSummaryEscPosBytes(debts, settings = getPrinterSet
   return b.build();
 }
 
-/**
- * Build raw ESC/POS bytes for a Purchase Voucher
- */
 export function buildPurchaseEscPosBytes(purchase, settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
@@ -390,18 +357,15 @@ export function buildPurchaseEscPosBytes(purchase, settings = getPrinterSettings
   return b.build();
 }
 
-/**
- * Build Test Print Slip for ATPOS HL-300 80mm
- */
 export function buildTestEscPosBytes(settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
   b.align('center')
     .bold(true)
-    .line('ATPOS HL-300 80mm TEST OK!')
+    .line('ATPOS HL-300 USB TEST OK!')
     .bold(false)
     .line(`Width: ${settings.paperWidth || '80mm'} (${getChars(settings)} chars/line)`)
-    .line('Protocol: ESC/POS + Auto Cutter')
+    .line('Mode: Direct USB ESC/POS')
     .hr('-')
     .align('left')
     .bold(true)
@@ -433,30 +397,31 @@ function uint8ToBase64(uint8) {
 }
 
 /**
- * 1. LAN Network Direct ESC/POS Print (ATPOS HL-300 Ethernet Port 9100)
- * Routes raw ESC/POS bytes through local Node.js backend socket.
- * Works from Shop PC AND Mobile Phones on the same Wi-Fi!
+ * Fetch Windows USB printers from local backend
  */
-export async function printViaLan(uint8Bytes, ip, port = 9100) {
-  if (!ip || !ip.trim()) {
-    throw new Error('Please enter your printer LAN IP address in Printer Setup.');
-  }
+export async function fetchUsbPrinters() {
+  const res = await axios.get('/api/printer/usb-list');
+  return res.data?.printers || [];
+}
+
+/**
+ * Direct Silent USB Print via Windows Spooler (NO browser print dialog, NO A4)
+ */
+export async function printViaWindowsUsb(uint8Bytes, printerName = 'auto') {
   const dataBase64 = uint8ToBase64(uint8Bytes);
-  const res = await axios.post('/api/printer/lan', {
-    ip: ip.trim(),
-    port: Number(port) || 9100,
+  const res = await axios.post('/api/printer/usb', {
+    printerName: printerName || 'auto',
     dataBase64,
   });
   return res.data;
 }
 
 /**
- * 2. Direct USB ESC/POS via Chrome WebUSB (for USB Printer Class 0x07 devices like ATPOS HL-300)
- * Note: On Windows, if the OS printer driver owns the USB interface, use "Print 80mm (USB Driver)" instead.
+ * Direct Silent USB Print via Chrome WebUSB (fallback if no Windows driver installed)
  */
 export async function printViaWebUsb(uint8Bytes) {
   if (!navigator.usb) {
-    throw new Error('WebUSB is not supported in this browser. Use Chrome/Edge or Print 80mm (USB Driver).');
+    throw new Error('WebUSB is not supported in this browser.');
   }
 
   let device;
@@ -488,130 +453,20 @@ export async function printViaWebUsb(uint8Bytes) {
   }
 
   if (outEndpoint === null) {
-    throw new Error('No USB OUT endpoint found on selected device.');
+    throw new Error('No USB OUT endpoint found on selected USB device.');
   }
 
-  try {
-    await device.claimInterface(ifaceNumber);
-  } catch (err) {
-    throw new Error(
-      'Windows USB Printer driver is already managing this printer. Please use the green "Print 80mm (USB Driver)" button instead!'
-    );
-  }
-
+  await device.claimInterface(ifaceNumber);
   await device.transferOut(outEndpoint, uint8Bytes);
   await device.releaseInterface(ifaceNumber);
 }
 
 /**
- * 3. Direct USB/COM Serial ESC/POS (for Virtual COM mode)
+ * Unified Silent USB Print Dispatcher (Never opens Chrome's A4 browser dialog)
  */
-export async function printViaWebSerial(uint8Bytes, baudRate = 9600) {
-  if (!navigator.serial) {
-    throw new Error('Web Serial is not supported in this browser. Use "Print 80mm (USB Driver)".');
+export async function printDirectUsb(uint8Bytes, settings = getPrinterSettings()) {
+  if (settings.usbMode === 'webusb') {
+    return printViaWebUsb(uint8Bytes);
   }
-
-  const ports = await navigator.serial.getPorts();
-  const port = ports.length > 0 ? ports[0] : await navigator.serial.requestPort();
-
-  if (!port.readable && !port.writable) {
-    await port.open({ baudRate: Number(baudRate) || 9600 });
-  }
-
-  const writer = port.writable.getWriter();
-  try {
-    await writer.write(uint8Bytes);
-  } finally {
-    writer.releaseLock();
-  }
-}
-
-/**
- * 4. Standard Browser / USB Driver Print (ATPOS HL-300 Windows POS-80 Driver)
- * Formats exactly for 80mm (3 inch, 72mm printable width) and triggers printer's Auto Cutter.
- */
-export function printHtmlReceipt(receiptElementHtml, paperWidth = '80mm') {
-  const is58 = paperWidth === '58mm';
-  const widthCss = is58 ? '58mm' : '80mm';
-  const bodyWidth = is58 ? '48mm' : '72mm';
-  const fontSize = is58 ? '11px' : '12px';
-
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc) {
-    document.body.removeChild(iframe);
-    throw new Error('Could not initialize print frame.');
-  }
-
-  doc.open();
-  doc.write(`<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Receipt - Bhakat Hardware</title>
-  <style>
-    @page {
-      size: ${widthCss} auto;
-      margin: 0mm;
-    }
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-    html, body {
-      width: ${widthCss};
-      background: #ffffff;
-      color: #000000;
-      font-family: 'Courier New', Courier, monospace;
-      font-size: ${fontSize};
-      line-height: 1.38;
-      -webkit-print-color-adjust: exact;
-    }
-    .receipt-root {
-      width: ${bodyWidth};
-      margin: 0 auto;
-      padding: 4mm 1mm 6mm;
-    }
-    .center { text-align: center; }
-    .right { text-align: right; }
-    .bold { font-weight: 700; }
-    .shop-name { font-size: 16px; font-weight: 800; letter-spacing: 0.5px; }
-    .small { font-size: 10.5px; }
-    .hr-dashed { border-top: 1px dashed #000; margin: 5px 0; }
-    .hr-solid { border-top: 1.5px solid #000; margin: 5px 0; }
-    .flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
-    .item-table { width: 100%; border-collapse: collapse; margin: 2px 0; }
-    .item-table th { font-size: 10.5px; text-align: left; padding-bottom: 3px; border-bottom: 1px dashed #000; }
-    .item-table td { padding: 3px 0; vertical-align: top; font-size: 11px; }
-    .item-table .num { text-align: right; white-space: nowrap; }
-    .item-name { font-weight: 600; word-break: break-word; padding-right: 4px; }
-    .grand-total { font-size: 15px; font-weight: 800; padding: 3px 0; }
-  </style>
-</head>
-<body>
-  <div class="receipt-root">
-    ${receiptElementHtml}
-  </div>
-</body>
-</html>`);
-  doc.close();
-
-  iframe.onload = () => {
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(() => {
-        if (iframe.parentNode) document.body.removeChild(iframe);
-      }, 1500);
-    }, 150);
-  };
+  return printViaWindowsUsb(uint8Bytes, settings.usbPrinterName || 'auto');
 }

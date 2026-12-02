@@ -150,13 +150,19 @@ export default function SalesHistory() {
                           <div style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--color-lime-dark)', marginBottom: 12 }}>LINE ITEMS</div>
                           {sale.items?.map((item, i) => (
                             <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid rgba(0,0,0,0.04)', fontSize: '0.8rem' }}>
-                              <span style={{ color: 'var(--color-dark)' }}>{item.productName}</span>
+                              <span style={{ color: 'var(--color-dark)' }}>
+                                {item.productName}
+                                {item.isUnlisted && !item.isRecordedInInventory && (
+                                  <span className="badge badge-gold" style={{ marginLeft: 8, fontSize: '0.65rem' }}>
+                                    ! Not in Inventory
+                                  </span>
+                                )}
+                              </span>
                               <span style={{ color: 'var(--color-ash)' }}>{item.quantity} × {fmt(item.sellingPrice)}</span>
                               <span style={{ color: '#4ade80', fontWeight: 600 }}>{fmt(item.totalRevenue)}</span>
                               <span style={{ color: 'var(--color-lime-dark)' }}>Profit: {fmt(item.profit)}</span>
                             </div>
                           ))}
-                          {sale.discount > 0 && <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8, fontSize: '0.8rem', color: '#4ade80' }}>Discount: -{fmt(sale.discount)}</div>}
                           {sale.amountDue > 0 && <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4, fontSize: '0.8rem', color: '#f87171' }}>Due: {fmt(sale.amountDue)}</div>}
                           {sale.note && <div style={{ marginTop: 8, fontSize: '0.8rem', color: 'var(--color-ash)' }}>Note: {sale.note}</div>}
                         </div>

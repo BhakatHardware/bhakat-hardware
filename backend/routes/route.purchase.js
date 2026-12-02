@@ -13,7 +13,6 @@ router.post('/', authMiddleware, async (req, res) => {
       supplierPhone,
       supplierInvoiceNo,
       items,
-      discount = 0,
       shippingCost = 0,
       paymentMode = 'Cash',
       paymentStatus = 'Paid',
@@ -67,9 +66,8 @@ router.post('/', authMiddleware, async (req, res) => {
       });
     }
 
-    const disc = Number(discount || 0);
     const ship = Number(shippingCost || 0);
-    const totalAmount = Math.max(0, subtotal - disc + ship);
+    const totalAmount = Math.max(0, subtotal + ship);
 
     let paid = totalAmount;
     if (paymentStatus === 'Pending') {
@@ -89,7 +87,6 @@ router.post('/', authMiddleware, async (req, res) => {
       supplierInvoiceNo: supplierInvoiceNo?.trim() || '',
       items: purchaseItems,
       subtotal,
-      discount: disc,
       shippingCost: ship,
       totalAmount,
       paymentMode: paymentMode || 'Cash',

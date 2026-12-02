@@ -2,12 +2,17 @@ import mongoose from 'mongoose';
 
 // Individual line items in a sale
 const saleItemSchema = new mongoose.Schema({
-  product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+  product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: false, default: null },
   productName: { type: String, required: true },
-  productSku: { type: String },
+  productSku: { type: String, default: '' },
+  unit: { type: String, default: 'pcs' },
   quantity: { type: Number, required: true },
   sellingPrice: { type: Number, required: true },  // price at time of sale
   purchasePrice: { type: Number, default: 0 },    // cost per unit at time of sale
+
+  // Unlisted item tracking (sold when not yet in inventory)
+  isUnlisted: { type: Boolean, default: false },
+  isRecordedInInventory: { type: Boolean, default: true },
 
   // Computed profit for this line item
   totalRevenue: { type: Number, required: true },
@@ -23,7 +28,6 @@ const saleSchema = new mongoose.Schema({
 
   // Totals
   subtotal: { type: Number, required: true },
-  discount: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true },
   totalCost: { type: Number, default: 0 },
   totalProfit: { type: Number, default: 0 },

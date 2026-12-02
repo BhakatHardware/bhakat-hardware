@@ -20,7 +20,6 @@ const purchaseSchema = new mongoose.Schema({
 
   // Totals
   subtotal: { type: Number, required: true, default: 0 },
-  discount: { type: Number, default: 0 },
   shippingCost: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true, default: 0 },
 

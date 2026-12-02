@@ -6,12 +6,6 @@ import { Building2, MapPin, Calendar } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 
-const DEFAULT_PROJECTS = [
-  { _id: '1', title: 'Residential High-Rise Complex', location: 'Midnapore', completionYear: 2024, category: 'Residential', description: 'Multi-story residential building featuring AAC block construction for superior insulation and earthquake resistance.', materials: ['AAC Blocks', 'TMT Steel', 'Cement', 'Sand'] },
-  { _id: '2', title: 'Commercial Shopping Complex', location: 'Kharagpur', completionYear: 2023, category: 'Commercial', description: 'Large-scale commercial construction with premium waterproofing and tile installations throughout.', materials: ['AAC Blocks', 'Waterproofing', 'Tile Adhesive'] },
-  { _id: '3', title: 'Government Housing Project', location: 'Midnapore', completionYear: 2023, category: 'Infrastructure', description: 'Bulk supply of construction materials for government housing scheme serving hundreds of families.', materials: ['Bricks', 'Cement', 'TMT Steel', 'Sand', 'Stone Chips'] },
-];
-
 const CAT_COLORS = {
   Residential: '#C9A84C',
   Commercial: '#60a5fa',
@@ -22,12 +16,14 @@ const CAT_COLORS = {
 
 export default function Projects() {
   const { openImage } = useImageModal();
-  const [projects, setProjects] = useState(DEFAULT_PROJECTS);
+  const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     axios.get('/api/projects')
-      .then(r => { if (r.data.length > 0) setProjects(r.data); })
-      .catch(() => {});
+      .then(r => setProjects(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setProjects([]))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
@@ -56,7 +52,14 @@ export default function Projects() {
       {/* Projects Grid */}
       <section style={{ padding: '20px 24px 100px' }}>
         <div style={{ maxWidth: 1280, margin: '0 auto' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 28 }}>
+          {loading ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 28 }}>
+              {Array(3).fill(0).map((_, i) => (
+                <div key={i} className="skeleton" style={{ height: 340, borderRadius: 16 }} />
+              ))}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 28 }}>
             {projects.map((p, i) => (
               <motion.div key={p._id} className="glass-card" style={{ overflow: 'hidden' }}
                 initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }}
@@ -117,9 +120,10 @@ export default function Projects() {
                 </div>
               </motion.div>
             ))}
-          </div>
+            </div>
+          )}
 
-          {projects.length === 0 && (
+          {!loading && projects.length === 0 && (
             <div style={{ textAlign: 'center', padding: '80px 24px', color: 'var(--color-ash)' }}>
               <Building2 size={48} style={{ margin: '0 auto 16px', opacity: 0.3 }} />
               <p>Projects will appear here once added by the owner.</p>

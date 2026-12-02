@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import {
   Package, TrendingUp, IndianRupee, AlertTriangle,
-  ShoppingCart, BarChart3, ArrowRight, Clock, Users
+  ShoppingCart, BarChart3, ArrowRight, AlertCircle, X, PlusCircle, Check
 } from 'lucide-react';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
+const UNITS = ['pcs', 'kg', 'meter', 'bag', 'bundle', 'liter', 'sqft', 'ton', 'set', 'pair', 'roll', 'box', 'sheet'];
 
 const StatCard = ({ icon: Icon, label, value, sub, color, delay }) => (
   <motion.div className="glass-card stat-card"
@@ -44,10 +47,74 @@ const MiniChart = ({ data }) => {
 export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [recordModal, setRecordModal] = useState(null);
+  const [savingRecord, setSavingRecord] = useState(false);
+  const [recordForm, setRecordForm] = useState({
+    name: '',
+    category: 'General Hardware',
+    unit: 'pcs',
+    size: '',
+    purchasePrice: '',
+    sellingPrice: '',
+    totalStock: '',
+  });
+
+  const loadDashboard = () => {
+    axios.get('/api/dashboard').then(r => setData(r.data)).catch(() => {}).finally(() => setLoading(false));
+  };
 
   useEffect(() => {
-    axios.get('/api/dashboard').then(r => setData(r.data)).catch(() => {}).finally(() => setLoading(false));
+    loadDashboard();
   }, []);
+
+  const openRecordModal = (item) => {
+    setRecordModal(item);
+    setRecordForm({
+      name: item.productName || '',
+      category: 'General Hardware',
+      unit: item.unit || 'pcs',
+      size: '',
+      purchasePrice: '',
+      sellingPrice: item.sellingPrice !== undefined ? String(item.sellingPrice) : '',
+      totalStock: '',
+    });
+  };
+
+  const handleRecordToInventory = async (e) => {
+    e.preventDefault();
+    if (!recordModal) return;
+    setSavingRecord(true);
+    try {
+      await axios.post(`/api/sales/${recordModal.saleId}/resolve-unlisted/${recordModal.itemId}`, {
+        name: recordForm.name,
+        category: recordForm.category,
+        unit: recordForm.unit,
+        size: recordForm.size,
+        purchasePrice: recordForm.purchasePrice,
+        sellingPrice: recordForm.sellingPrice,
+        totalStock: recordForm.totalStock,
+      });
+      toast.success(`"${recordForm.name}" recorded in Inventory!`);
+      setRecordModal(null);
+      loadDashboard();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to record item.');
+    } finally {
+      setSavingRecord(false);
+    }
+  };
+
+  const handleDismissUnlisted = async (item) => {
+    try {
+      await axios.post(`/api/sales/${item.saleId}/resolve-unlisted/${item.itemId}`, {
+        dismissOnly: true,
+      });
+      toast.success('Alert cleared.');
+      loadDashboard();
+    } catch {
+      toast.error('Failed to clear alert.');
+    }
+  };
 
   if (loading) return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 20 }}>
@@ -57,13 +124,111 @@ export default function Dashboard() {
 
   const inv = data?.inventory || {};
   const sales = data?.sales || {};
+  const unlistedSoldItems = data?.unlistedSoldItems || [];
 
   return (
     <div>
-      <div style={{ marginBottom: 28 }}>
+      <div style={{ marginBottom: 24 }}>
         <h1 className="font-display" style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: 4 }}>Dashboard</h1>
         <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>Welcome back. Here's what's happening today.</p>
       </div>
+
+      {/* Exclamation Alert: Items Sold Not in Inventory */}
+      {unlistedSoldItems.length > 0 && (
+        <motion.div
+          className="glass-card"
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            padding: 20,
+            marginBottom: 24,
+            background: '#fffbeb',
+            border: '1.5px solid #f59e0b',
+            borderRadius: 14,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                background: '#f59e0b',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 900,
+                fontSize: '1.2rem',
+                flexShrink: 0,
+                boxShadow: '0 4px 12px rgba(245, 158, 11, 0.35)',
+              }}
+              title="Action Required"
+            >
+              !
+            </div>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '1rem', color: '#92400e', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <AlertCircle size={16} /> Item Sold Not in Inventory — Record the Item ({unlistedSoldItems.length})
+              </div>
+              <div style={{ fontSize: '0.8rem', color: '#b45309' }}>
+                These items were sold directly on a bill before being added to your Inventory. Record them below.
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {unlistedSoldItems.map((item) => (
+              <div
+                key={`${item.saleId}-${item.itemId}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  padding: '10px 14px',
+                  background: '#ffffff',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  borderRadius: 10,
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-dark)' }}>
+                    {item.productName}{' '}
+                    <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--color-ash)' }}>
+                      ({item.quantity} {item.unit} × {fmt(item.sellingPrice)})
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>
+                    Bill: <span style={{ fontFamily: 'monospace', color: '#92400e' }}>{item.invoiceNumber}</span> · Customer: {item.customerName} · {new Date(item.saleDate).toLocaleDateString('en-IN')}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => openRecordModal(item)}
+                    className="btn-primary"
+                    style={{ padding: '7px 14px', fontSize: '0.8rem', gap: 6 }}
+                  >
+                    <PlusCircle size={14} /> Record Item
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissUnlisted(item)}
+                    className="btn-ghost"
+                    style={{ padding: '7px 10px', fontSize: '0.75rem', gap: 4 }}
+                    title="Mark already recorded"
+                  >
+                    <Check size={13} /> Done
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      )}
 
       {/* Top Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 16, marginBottom: 24 }}>
@@ -164,6 +329,98 @@ export default function Dashboard() {
           View Inventory <ArrowRight size={14} />
         </Link>
       </motion.div>
+
+      {/* Modal to Record Unlisted Sold Item into Inventory */}
+      {recordModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.55)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div className="glass-card" style={{ width: '100%', maxWidth: 480, padding: 26 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>Record Sold Item to Inventory</h2>
+                <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginTop: 2 }}>
+                  From Bill {recordModal.invoiceNumber} ({recordModal.quantity} {recordModal.unit} sold)
+                </div>
+              </div>
+              <button onClick={() => setRecordModal(null)} className="btn-ghost" style={{ padding: 6 }}><X size={16} /></button>
+            </div>
+
+            <form onSubmit={handleRecordToInventory}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div style={{ gridColumn: '1/-1' }}>
+                  <label className="input-label">Product Name *</label>
+                  <input
+                    className="input-field"
+                    value={recordForm.name}
+                    onChange={(e) => setRecordForm({ ...recordForm, name: e.target.value })}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Category</label>
+                  <select
+                    className="input-field"
+                    value={recordForm.category}
+                    onChange={(e) => setRecordForm({ ...recordForm, category: e.target.value })}
+                  >
+                    {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="input-label">Unit *</label>
+                  <select
+                    className="input-field"
+                    value={recordForm.unit}
+                    onChange={(e) => setRecordForm({ ...recordForm, unit: e.target.value })}
+                  >
+                    {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="input-label">Purchase Price (₹)</label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0"
+                    value={recordForm.purchasePrice}
+                    onChange={(e) => setRecordForm({ ...recordForm, purchasePrice: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Selling Price (₹)</label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={recordForm.sellingPrice}
+                    onChange={(e) => setRecordForm({ ...recordForm, sellingPrice: e.target.value })}
+                  />
+                </div>
+                <div style={{ gridColumn: '1/-1' }}>
+                  <label className="input-label">Remaining Stock in Shop (Optional)</label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={recordForm.totalStock}
+                    onChange={(e) => setRecordForm({ ...recordForm, totalStock: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+                <button type="submit" disabled={savingRecord} className="btn-primary" style={{ flex: 1 }}>
+                  {savingRecord ? 'Saving...' : 'Save to Inventory & Clear Alert'}
+                </button>
+                <button type="button" className="btn-ghost" onClick={() => setRecordModal(null)}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

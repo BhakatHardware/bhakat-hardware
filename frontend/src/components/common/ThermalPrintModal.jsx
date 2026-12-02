@@ -1,8 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
-  Printer, Network, Usb, Settings, X, CheckCircle2, Info, Sparkles, Save, Scissors
+  Usb, Settings, X, CheckCircle2, Info, Sparkles, Save, Scissors, RefreshCw, Printer
 } from 'lucide-react';
 import {
   getPrinterSettings,
@@ -12,9 +12,8 @@ import {
   buildAllLedgerSummaryEscPosBytes,
   buildPurchaseEscPosBytes,
   buildTestEscPosBytes,
-  printViaLan,
-  printViaWebUsb,
-  printHtmlReceipt,
+  fetchUsbPrinters,
+  printDirectUsb,
 } from '../../utils/thermalPrinter';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -36,12 +35,26 @@ export function ThermalPrintModal({
 }) {
   const [settings, setSettings] = useState(getPrinterSettings);
   const [showSettings, setShowSettings] = useState(false);
-  const [printingMode, setPrintingMode] = useState(''); // 'html' | 'lan' | 'usb' | ''
-  const receiptRef = useRef(null);
+  const [printing, setPrinting] = useState(false);
+  const [usbPrinters, setUsbPrinters] = useState([]);
+  const [loadingPrinters, setLoadingPrinters] = useState(false);
+
+  const loadUsbPrinters = async () => {
+    setLoadingPrinters(true);
+    try {
+      const list = await fetchUsbPrinters();
+      setUsbPrinters(list);
+    } catch {
+      setUsbPrinters([]);
+    } finally {
+      setLoadingPrinters(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
     setSettings(getPrinterSettings());
+    loadUsbPrinters();
     const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
@@ -59,44 +72,27 @@ export function ThermalPrintModal({
     return buildSaleEscPosBytes(data, settings);
   };
 
-  const handleSystemPrint = () => {
-    if (!receiptRef.current) return;
-    setPrintingMode('html');
-    try {
-      printHtmlReceipt(receiptRef.current.innerHTML, settings.paperWidth);
-      toast.success('Sent to printer!');
-    } catch (err) {
-      toast.error(err.message || 'Print failed.');
-    } finally {
-      setTimeout(() => setPrintingMode(''), 500);
-    }
-  };
-
-  const handleLanPrint = async (isTest = false) => {
-    setPrintingMode('lan');
-    const toastId = toast.loading(`Sending ESC/POS to ATPOS HL-300 (${settings.lanIp}:${settings.lanPort})...`);
+  const handleDirectUsbPrint = async (isTest = false) => {
+    setPrinting(true);
+    const toastId = toast.loading(
+      isTest ? 'Printing test slip directly to USB...' : 'Printing bill directly to USB printer...'
+    );
     try {
       const bytes = getEscPosBytes(isTest);
-      await printViaLan(bytes, settings.lanIp, settings.lanPort);
-      toast.success(isTest ? 'Test slip printed & cut via LAN!' : 'Printed & auto-cut via LAN!', { id: toastId });
+      const res = await printDirectUsb(bytes, settings);
+      toast.success(
+        res?.printerName
+          ? `Printed to ${res.printerName} (USB)!`
+          : isTest
+          ? 'Test slip printed via USB!'
+          : 'Bill printed via USB!',
+        { id: toastId }
+      );
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'LAN print failed.', { id: toastId, duration: 5000 });
+      const msg = err.response?.data?.message || err.message || 'USB print failed.';
+      toast.error(msg, { id: toastId, duration: 5500 });
     } finally {
-      setPrintingMode('');
-    }
-  };
-
-  const handleWebUsbPrint = async (isTest = false) => {
-    setPrintingMode('usb');
-    const toastId = toast.loading('Connecting to USB printer (ESC/POS)...');
-    try {
-      const bytes = getEscPosBytes(isTest);
-      await printViaWebUsb(bytes);
-      toast.success(isTest ? 'Test slip printed via USB!' : 'Printed & auto-cut via USB!', { id: toastId });
-    } catch (err) {
-      toast.error(err.message || 'Direct USB failed. Use "Print 80mm (USB Driver)".', { id: toastId, duration: 5000 });
-    } finally {
-      setPrintingMode('');
+      setPrinting(false);
     }
   };
 
@@ -105,7 +101,7 @@ export function ThermalPrintModal({
     const saved = savePrinterSettings(settings);
     setSettings(saved);
     setShowSettings(false);
-    toast.success('ATPOS HL-300 settings saved!');
+    toast.success('USB printer settings saved!');
   };
 
   const modalHeading =
@@ -116,7 +112,7 @@ export function ThermalPrintModal({
       ? 'Print Market Dues Summary'
       : type === 'purchase'
       ? 'Print Purchase Voucher'
-      : 'Print 80mm Thermal Receipt');
+      : 'Print Bill (USB Direct)');
 
   const renderReceiptContent = () => {
     if (type === 'ledger') {
@@ -244,9 +240,6 @@ export function ThermalPrintModal({
             </tbody>
           </table>
           <div className="hr-solid" />
-          {Number(data.discount) > 0 && (
-            <div className="flex-row small"><span>Discount:</span><span>-{fmt(data.discount)}</span></div>
-          )}
           {Number(data.shippingCost) > 0 && (
             <div className="flex-row small"><span>Freight/Shipping:</span><span>{fmt(data.shippingCost)}</span></div>
           )}
@@ -263,7 +256,7 @@ export function ThermalPrintModal({
       );
     }
 
-    // Default: 'sale' — crisp 4-column 80mm receipt table
+    // Default: 'sale'
     return (
       <>
         <div className="flex-row"><span>Bill No:</span><span className="bold">{data.invoiceNumber || 'N/A'}</span></div>
@@ -291,11 +284,6 @@ export function ThermalPrintModal({
             ))}
           </tbody>
         </table>
-        <div className="hr-dashed" />
-        <div className="flex-row small"><span>Subtotal:</span><span>{fmt(data.subtotal ?? data.totalAmount)}</span></div>
-        {Number(data.discount) > 0 && (
-          <div className="flex-row small"><span>Discount:</span><span>-{fmt(data.discount)}</span></div>
-        )}
         <div className="hr-solid" />
         <div className="flex-row grand-total">
           <span>GRAND TOTAL:</span>
@@ -313,6 +301,8 @@ export function ThermalPrintModal({
       </>
     );
   };
+
+  const detectedThermal = usbPrinters.find((p) => p.isUsb && p.isThermalHint) || usbPrinters.find((p) => p.isThermalHint) || usbPrinters.find((p) => p.isUsb);
 
   return (
     <AnimatePresence>
@@ -352,7 +342,7 @@ export function ThermalPrintModal({
               position: 'relative',
               zIndex: 1,
               width: '100%',
-              maxWidth: 820,
+              maxWidth: 800,
               maxHeight: '92vh',
               background: '#ffffff',
               borderRadius: 16,
@@ -387,14 +377,14 @@ export function ThermalPrintModal({
                     color: 'var(--color-lime-dark)',
                   }}
                 >
-                  <Printer size={19} />
+                  <Usb size={19} />
                 </div>
                 <div>
                   <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: 'var(--color-dark)' }}>
                     {modalHeading}
                   </h2>
                   <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>ATPOS HL-300 • {settings.paperWidth} (3-Inch) USB + LAN • ESC/POS</span>
+                    <span>ATPOS HL-300 • {settings.paperWidth} Direct USB ESC/POS</span>
                     {settings.autoCut !== false && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--color-lime-dark)', fontWeight: 600 }}>
                         <Scissors size={11} /> Auto-Cut
@@ -412,7 +402,7 @@ export function ThermalPrintModal({
                   style={{ padding: '6px 12px', fontSize: '0.8rem', gap: 6 }}
                 >
                   <Settings size={14} />
-                  {showSettings ? 'Back to Print' : 'Printer Setup'}
+                  {showSettings ? 'Back to Print' : 'USB Setup'}
                 </button>
                 <button onClick={onClose} className="btn-ghost" style={{ padding: 8 }}>
                   <X size={18} />
@@ -435,7 +425,7 @@ export function ThermalPrintModal({
               {/* Left: Thermal Paper Live Preview */}
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-ash)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
-                  {settings.paperWidth === '58mm' ? '58mm (2-Inch)' : '80mm (3-Inch)'} Thermal Paper Preview
+                  {settings.paperWidth === '58mm' ? '58mm (2-Inch)' : '80mm (3-Inch)'} Receipt Preview
                 </div>
 
                 <div
@@ -452,14 +442,14 @@ export function ThermalPrintModal({
                     lineHeight: 1.4,
                   }}
                 >
-                  <div ref={receiptRef}>
-                    <div className="center" style={{ textAlign: 'center' }}>
-                      <div className="shop-name" style={{ fontSize: 15, fontWeight: 800 }}>
+                  <div>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 15, fontWeight: 800 }}>
                         {settings.shopName}
                       </div>
-                      {settings.tagline && <div className="small" style={{ fontSize: 10.5 }}>{settings.tagline}</div>}
-                      {settings.address && <div className="small" style={{ fontSize: 10.5 }}>{settings.address}</div>}
-                      {settings.phone && <div className="small" style={{ fontSize: 10.5 }}>Ph: {settings.phone}</div>}
+                      {settings.tagline && <div style={{ fontSize: 10.5 }}>{settings.tagline}</div>}
+                      {settings.address && <div style={{ fontSize: 10.5 }}>{settings.address}</div>}
+                      {settings.phone && <div style={{ fontSize: 10.5 }}>Ph: {settings.phone}</div>}
                     </div>
                     <div style={{ borderTop: '1.5px solid #000', margin: '6px 0' }} />
 
@@ -468,7 +458,7 @@ export function ThermalPrintModal({
                     </div>
 
                     <div style={{ borderTop: '1px dashed #000', margin: '6px 0' }} />
-                    <div className="center small" style={{ textAlign: 'center', fontSize: 10.5 }}>
+                    <div style={{ textAlign: 'center', fontSize: 10.5 }}>
                       {settings.footer && <div>{settings.footer}</div>}
                       <div>Bhakat Hardware POS</div>
                     </div>
@@ -476,99 +466,80 @@ export function ThermalPrintModal({
                 </div>
               </div>
 
-              {/* Right: Print Actions & ATPOS HL-300 Settings */}
+              {/* Right: Single Direct USB Print Action & Setup */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 {!showSettings ? (
                   <>
-                    <div className="glass-card" style={{ padding: 18 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 12 }}>
-                        Print to ATPOS HL-300 (80mm)
+                    <div className="glass-card" style={{ padding: 20 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 6 }}>
+                        Direct USB Thermal Print
+                      </div>
+                      <p style={{ fontSize: '0.8rem', color: 'var(--color-ash)', marginBottom: 16 }}>
+                        Sends the bill straight to your USB ATPOS HL-300 printer & cuts automatically — no browser A4 print popup.
+                      </p>
+
+                      {/* Selected / Detected Printer Badge */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          background: 'var(--color-surface)',
+                          border: '1px solid var(--color-border)',
+                          borderRadius: 10,
+                          marginBottom: 14,
+                          fontSize: '0.8rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Usb size={15} color="var(--color-lime-dark)" />
+                          <span>
+                            <b>Target USB:</b>{' '}
+                            {settings.usbMode === 'webusb'
+                              ? 'Direct WebUSB Device'
+                              : settings.usbPrinterName && settings.usbPrinterName !== 'auto'
+                              ? settings.usbPrinterName
+                              : detectedThermal
+                              ? `Auto (${detectedThermal.name})`
+                              : 'Auto-Detect USB Printer'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={loadUsbPrinters}
+                          className="btn-ghost"
+                          style={{ padding: 4 }}
+                          title="Refresh USB printers"
+                        >
+                          <RefreshCw size={13} className={loadingPrinters ? 'animate-spin' : ''} />
+                        </button>
                       </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        {/* Option 1: USB Driver / Windows Print (Recommended for USB Wired) */}
-                        <button
-                          type="button"
-                          onClick={handleSystemPrint}
-                          disabled={!!printingMode}
-                          className="btn-primary"
-                          style={{
-                            width: '100%',
-                            justifyContent: 'flex-start',
-                            padding: '12px 16px',
-                            gap: 12,
-                            borderRadius: 10,
-                          }}
-                        >
-                          <Printer size={18} />
-                          <div style={{ textAlign: 'left' }}>
-                            <div style={{ fontSize: '0.875rem', fontWeight: 700 }}>
-                              Print 80mm (USB Driver / System)
-                            </div>
-                            <div style={{ fontSize: '0.7rem', opacity: 0.85, fontWeight: 500 }}>
-                              Recommended for USB cable on Windows PC (auto-cuts)
-                            </div>
-                          </div>
-                        </button>
-
-                        {/* Option 2: LAN Network Direct ESC/POS (Ethernet Port 9100) */}
-                        <button
-                          type="button"
-                          onClick={() => handleLanPrint(false)}
-                          disabled={!!printingMode}
-                          className="btn-outline"
-                          style={{
-                            width: '100%',
-                            justifyContent: 'flex-start',
-                            padding: '11px 16px',
-                            gap: 12,
-                            borderRadius: 10,
-                            background: '#ffffff',
-                          }}
-                        >
-                          <Network size={18} color="#2563eb" />
-                          <div style={{ textAlign: 'left' }}>
-                            <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-dark)' }}>
-                              LAN Direct ESC/POS ({settings.lanIp}:{settings.lanPort})
-                            </div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)' }}>
-                              1-click silent print + auto-cut from PC or Phone on Wi-Fi
-                            </div>
-                          </div>
-                        </button>
-
-                        {/* Option 3: Direct USB ESC/POS via WebUSB */}
-                        <button
-                          type="button"
-                          onClick={() => handleWebUsbPrint(false)}
-                          disabled={!!printingMode}
-                          className="btn-outline"
-                          style={{
-                            width: '100%',
-                            justifyContent: 'flex-start',
-                            padding: '11px 16px',
-                            gap: 12,
-                            borderRadius: 10,
-                            background: '#ffffff',
-                          }}
-                        >
-                          <Usb size={18} color="var(--color-lime-dark)" />
-                          <div style={{ textAlign: 'left' }}>
-                            <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-dark)' }}>
-                              USB Direct ESC/POS (Raw WebUSB)
-                            </div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)' }}>
-                              Direct USB ESC/POS without dialog (if driver not claiming port)
-                            </div>
-                          </div>
-                        </button>
-                      </div>
+                      {/* SINGLE Direct USB Print Button */}
+                      <button
+                        type="button"
+                        onClick={() => handleDirectUsbPrint(false)}
+                        disabled={printing}
+                        className="btn-primary"
+                        style={{
+                          width: '100%',
+                          justifyContent: 'center',
+                          padding: '14px 18px',
+                          gap: 10,
+                          borderRadius: 12,
+                          fontSize: '0.95rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        <Printer size={19} />
+                        <span>{printing ? 'Printing via USB...' : 'Print Bill Now (USB)'}</span>
+                      </button>
                     </div>
 
-                    {/* Quick Guide for ATPOS HL-300 */}
                     <div
                       style={{
-                        padding: 16,
+                        padding: 15,
                         borderRadius: 12,
                         background: 'rgba(101, 163, 13, 0.06)',
                         border: '1px solid rgba(101, 163, 13, 0.2)',
@@ -577,21 +548,58 @@ export function ThermalPrintModal({
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--color-lime-dark)', marginBottom: 6 }}>
-                        <Info size={15} /> ATPOS HL-300 (80mm USB + LAN) Setup Tips
+                        <Info size={15} /> Zero-Popup USB Printing
                       </div>
-                      <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        <li><b>USB Wired on Shop PC:</b> Install the 80mm POS driver from the included CD/link, plug USB, click <b>Print 80mm (USB Driver)</b> & pick <b>POS-80 / ATPOS</b>. Auto-cutter cuts every bill cleanly!</li>
-                        <li><b>LAN Cable (Best!):</b> Plug the printer's LAN port into your shop Wi-Fi router, set its IP in <b>Printer Setup</b> (default printed on self-test page when holding FEED + turning ON), then both PC & Phones print in 1 click!</li>
-                      </ul>
+                      <p style={{ margin: 0, lineHeight: 1.55 }}>
+                        Plug the ATPOS HL-300 USB cable into this Windows PC and install its driver. Click <b>USB Setup</b> above once if you want to lock a specific USB printer name or test the cutter.
+                      </p>
                     </div>
                   </>
                 ) : (
-                  /* Printer Settings Panel */
+                  /* USB Printer Setup Panel */
                   <form onSubmit={handleSaveSettings} className="glass-card" style={{ padding: 18 }}>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 12 }}>
-                      ATPOS HL-300 & Receipt Settings
+                      USB Printer & Receipt Setup
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <label className="input-label" style={{ marginBottom: 0 }}>Windows USB Printer</label>
+                          <button
+                            type="button"
+                            onClick={loadUsbPrinters}
+                            className="btn-ghost"
+                            style={{ padding: '2px 6px', fontSize: '0.72rem', gap: 4 }}
+                          >
+                            <RefreshCw size={12} className={loadingPrinters ? 'animate-spin' : ''} /> Refresh
+                          </button>
+                        </div>
+                        <select
+                          className="input-field"
+                          value={settings.usbPrinterName || 'auto'}
+                          onChange={(e) => setSettings({ ...settings, usbPrinterName: e.target.value })}
+                        >
+                          <option value="auto">Auto-Detect USB Thermal Printer (Recommended)</option>
+                          {usbPrinters.map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name} ({p.portName})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="input-label">USB Connection Mode</label>
+                        <select
+                          className="input-field"
+                          value={settings.usbMode || 'windows'}
+                          onChange={(e) => setSettings({ ...settings, usbMode: e.target.value })}
+                        >
+                          <option value="windows">Windows USB Driver (Direct RAW Spooler)</option>
+                          <option value="webusb">Chrome WebUSB (No Windows Driver)</option>
+                        </select>
+                      </div>
+
                       <div>
                         <label className="input-label">Shop Name</label>
                         <input
@@ -600,14 +608,7 @@ export function ThermalPrintModal({
                           onChange={(e) => setSettings({ ...settings, shopName: e.target.value })}
                         />
                       </div>
-                      <div>
-                        <label className="input-label">Tagline / Subtitle</label>
-                        <input
-                          className="input-field"
-                          value={settings.tagline}
-                          onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
-                        />
-                      </div>
+
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                         <div>
                           <label className="input-label">Address</label>
@@ -626,6 +627,7 @@ export function ThermalPrintModal({
                           />
                         </div>
                       </div>
+
                       <div>
                         <label className="input-label">Receipt Footer Message</label>
                         <input
@@ -634,6 +636,7 @@ export function ThermalPrintModal({
                           onChange={(e) => setSettings({ ...settings, footer: e.target.value })}
                         />
                       </div>
+
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                         <div>
                           <label className="input-label">Paper Width</label>
@@ -653,51 +656,23 @@ export function ThermalPrintModal({
                               checked={settings.autoCut !== false}
                               onChange={(e) => setSettings({ ...settings, autoCut: e.target.checked })}
                             />
-                            Enable Auto-Cutter
+                            Auto-Cutter
                           </label>
                         </div>
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
-                        <div>
-                          <label className="input-label">Printer LAN IP (RJ45)</label>
-                          <input
-                            className="input-field"
-                            placeholder="192.168.1.87"
-                            value={settings.lanIp}
-                            onChange={(e) => setSettings({ ...settings, lanIp: e.target.value })}
-                          />
-                        </div>
-                        <div>
-                          <label className="input-label">LAN Port</label>
-                          <input
-                            className="input-field"
-                            type="number"
-                            value={settings.lanPort}
-                            onChange={(e) => setSettings({ ...settings, lanPort: Number(e.target.value) })}
-                          />
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                         <button type="submit" className="btn-primary" style={{ flex: 1, gap: 6, padding: '9px 14px' }}>
-                          <Save size={14} /> Save Settings
+                          <Save size={14} /> Save Setup
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleLanPrint(true)}
+                          onClick={() => handleDirectUsbPrint(true)}
+                          disabled={printing}
                           className="btn-outline"
-                          style={{ padding: '9px 12px', fontSize: '0.8rem', gap: 6 }}
+                          style={{ padding: '9px 14px', fontSize: '0.8rem', gap: 6 }}
                         >
-                          <Sparkles size={14} /> Test LAN
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleWebUsbPrint(true)}
-                          className="btn-outline"
-                          style={{ padding: '9px 12px', fontSize: '0.8rem', gap: 6 }}
-                        >
-                          <Usb size={14} /> Test USB
+                          <Sparkles size={14} /> Test USB Print
                         </button>
                       </div>
                     </div>
@@ -713,7 +688,7 @@ export function ThermalPrintModal({
             </div>
           </motion.div>
 
-          {/* Scoped preview helper CSS so HTML preview matches printed iframe */}
+          {/* Scoped preview helper CSS */}
           <style>{`
             .receipt-body-preview .center { text-align: center; }
             .receipt-body-preview .bold { font-weight: 700; }

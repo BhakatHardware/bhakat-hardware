@@ -267,11 +267,6 @@ export default function Purchases() {
                               Freight / Shipping: +{fmt(p.shippingCost)}
                             </div>
                           )}
-                          {p.discount > 0 && (
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4, fontSize: '0.8rem', color: '#16a34a' }}>
-                              Discount: -{fmt(p.discount)}
-                            </div>
-                          )}
                           {p.note && <div style={{ marginTop: 8, fontSize: '0.8rem', color: 'var(--color-ash)' }}>Note: {p.note}</div>}
                         </div>
                       </td>
