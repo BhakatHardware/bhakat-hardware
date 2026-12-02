@@ -1,6 +1,7 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import Product from '../models/model.product.js';
+import Purchase from '../models/model.purchase.js';
 import authMiddleware from '../middleware/middleware.auth.js';
 
 const router = express.Router();
@@ -133,7 +134,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
 // POST /api/products/:id/restock (also alias /batch) — Add stock & optionally update purchase price
 const handleRestock = async (req, res) => {
   try {
-    const { purchasePrice, quantity, quantityBought } = req.body;
+    const { purchasePrice, quantity, quantityBought, supplierName, note } = req.body;
     const product = await Product.findById(req.params.id);
     if (!product) return res.status(404).json({ message: 'Product not found.' });
 
@@ -145,6 +146,34 @@ const handleRestock = async (req, res) => {
     }
 
     await product.save();
+
+    // Also log into Purchase List so purchase, inventory, and sale stay in sync
+    if (!isNaN(qty) && qty > 0) {
+      const unitCost = Number(product.purchasePrice || 0);
+      const totalCost = qty * unitCost;
+      const purchase = new Purchase({
+        supplierName: supplierName?.trim() || 'Quick Restock',
+        items: [{
+          product: product._id,
+          productName: product.name,
+          productSku: product.sku || '',
+          unit: product.unit || 'pcs',
+          quantity: qty,
+          purchasePrice: unitCost,
+          sellingPrice: product.sellingPrice,
+          totalCost,
+        }],
+        subtotal: totalCost,
+        totalAmount: totalCost,
+        paymentMode: 'Cash',
+        paymentStatus: 'Paid',
+        amountPaid: totalCost,
+        amountDue: 0,
+        note: note?.trim() || 'Added via Quick Restock',
+      });
+      await purchase.save();
+    }
+
     res.json({ message: 'Stock updated.', product });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Plus, Check, Search, IndianRupee, NotebookTabs, X } from 'lucide-react';
+import { Plus, Check, NotebookTabs, X, Printer } from 'lucide-react';
+import ThermalPrintModal from '../../components/common/ThermalPrintModal';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -11,6 +12,7 @@ export default function ManageDebts() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [paymentModal, setPaymentModal] = useState(null);
+  const [printModal, setPrintModal] = useState({ open: false, type: 'ledger', data: null });
   
   const [form, setForm] = useState({ customerName: '', contactNumber: '', amountDue: '', description: '' });
   const [paymentForm, setPaymentForm] = useState({ amountPaid: '', note: '' });
@@ -39,11 +41,14 @@ export default function ManageDebts() {
   const handleRecordPayment = async (e) => {
     e.preventDefault();
     try {
-      await axios.put(`/api/debts/${paymentModal._id}`, paymentForm);
+      const res = await axios.put(`/api/debts/${paymentModal._id}`, paymentForm);
       toast.success('Payment recorded successfully!');
       setPaymentModal(null);
       setPaymentForm({ amountPaid: '', note: '' });
       fetch();
+      if (res.data) {
+        setPrintModal({ open: true, type: 'ledger', data: res.data });
+      }
     } catch { toast.error('Failed to record payment.'); }
   };
 
@@ -51,14 +56,25 @@ export default function ManageDebts() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1 className="font-display" style={{ fontSize: '1.6rem', fontWeight: 800 }}>Customer Ledger</h1>
           <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>Track unpaid deliveries, debts, and payments.</p>
         </div>
-        <button className="btn-primary" style={{ gap: 6 }} onClick={() => setShowForm(true)}>
-          <Plus size={16} /> New Debt Record
-        </button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-outline"
+            style={{ gap: 6 }}
+            onClick={() => setPrintModal({ open: true, type: 'ledger_all', data: debts })}
+            disabled={debts.length === 0}
+          >
+            <Printer size={15} /> Print Dues List
+          </button>
+          <button className="btn-primary" style={{ gap: 6 }} onClick={() => setShowForm(true)}>
+            <Plus size={16} /> New Debt Record
+          </button>
+        </div>
       </div>
 
       <div className="glass-card" style={{ padding: 24, marginBottom: 24, background: 'rgba(101,163,13,0.05)', border: '1px solid rgba(101,163,13,0.1)' }}>
@@ -137,13 +153,24 @@ export default function ManageDebts() {
                   </span>
                 </td>
                 <td>
-                  {d.amountDue > 0 ? (
-                    <button onClick={() => setPaymentModal(d)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '0.8rem', background: '#3b82f6', color: '#fff' }}>
-                      Collect Payment
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {d.amountDue > 0 ? (
+                      <button onClick={() => setPaymentModal(d)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '0.8rem', background: '#3b82f6', color: '#fff' }}>
+                        Collect Payment
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: '0.8rem', color: 'var(--color-ash)', fontWeight: 600 }}><Check size={14} style={{ display: 'inline', marginBottom: -2 }} /> Settled</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPrintModal({ open: true, type: 'ledger', data: d })}
+                      className="btn-outline"
+                      style={{ padding: '5px 10px', fontSize: '0.78rem', gap: 5 }}
+                      title="Print 80mm Ledger Slip"
+                    >
+                      <Printer size={13} /> Print
                     </button>
-                  ) : (
-                    <span style={{ fontSize: '0.8rem', color: 'var(--color-ash)', fontWeight: 600 }}><Check size={14} style={{ display: 'inline', marginBottom: -2 }} /> Settled</span>
-                  )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -175,6 +202,13 @@ export default function ManageDebts() {
           </div>
         </div>
       )}
+      {/* Print Ledger Modal (ATPOS HL-300 80mm) */}
+      <ThermalPrintModal
+        isOpen={printModal.open}
+        onClose={() => setPrintModal({ open: false, type: 'ledger', data: null })}
+        type={printModal.type}
+        data={printModal.data}
+      />
     </div>
   );
 }

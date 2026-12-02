@@ -56,7 +56,12 @@ router.post('/', authMiddleware, async (req, res) => {
 
     const totalAmount = subtotal - discount;
     const totalProfit = totalAmount - totalCost;
-    const paid = Number(amountPaid || totalAmount);
+    const paid =
+      paymentStatus === 'Pending'
+        ? 0
+        : amountPaid !== undefined && amountPaid !== ''
+        ? Number(amountPaid)
+        : totalAmount;
 
     const sale = new Sale({
       customerName: customerName || 'Walk-in Customer',

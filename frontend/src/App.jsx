@@ -19,6 +19,8 @@ import AddProduct from './pages/admin/AddProduct';
 import ProductDetail from './pages/admin/ProductDetail';
 import RecordSale from './pages/admin/RecordSale';
 import SalesHistory from './pages/admin/SalesHistory';
+import Purchases from './pages/admin/Purchases';
+import RecordPurchase from './pages/admin/RecordPurchase';
 import ManageProjects from './pages/admin/ManageProjects';
 import ManageMaterials from './pages/admin/ManageMaterials';
 import ManageDebts from './pages/admin/ManageDebts';
@@ -91,6 +93,8 @@ function App() {
               <Route path="inventory" element={<Inventory />} />
               <Route path="inventory/add" element={<AddProduct />} />
               <Route path="inventory/:id" element={<ProductDetail />} />
+              <Route path="purchases" element={<Purchases />} />
+              <Route path="purchases/new" element={<RecordPurchase />} />
               <Route path="sales/new" element={<RecordSale />} />
               <Route path="sales/history" element={<SalesHistory />} />
               <Route path="projects" element={<ManageProjects />} />

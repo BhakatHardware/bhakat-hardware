@@ -5,19 +5,47 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Package, ShoppingCart, History,
   FolderKanban, Layers, LogOut, Menu, X, ExternalLink,
-  ChevronDown, BarChart3, NotebookTabs, Tag, Cloud
+  NotebookTabs, Tag, Cloud, Truck, PlusCircle
 } from 'lucide-react';
 
-const NAV_ITEMS = [
-  { icon: LayoutDashboard, label: 'Dashboard', to: '/admin', end: true },
-  { icon: Cloud, label: 'Cloud Sync', to: '/admin/sync' },
-  { icon: Tag, label: 'Price & Stock Check', to: '/admin/price-check' },
-  { icon: Package, label: 'Inventory', to: '/admin/inventory' },
-  { icon: ShoppingCart, label: 'Record Sale', to: '/admin/sales/new' },
-  { icon: History, label: 'Sales History', to: '/admin/sales/history' },
-  { icon: NotebookTabs, label: 'Customer Ledger', to: '/admin/debts' },
-  { icon: FolderKanban, label: 'Projects', to: '/admin/projects' },
-  { icon: Layers, label: 'Materials (Web)', to: '/admin/materials' },
+const NAV_SECTIONS = [
+  {
+    title: 'Overview',
+    items: [
+      { icon: LayoutDashboard, label: 'Dashboard', to: '/admin', end: true },
+      { icon: Tag, label: 'Price & Stock Check', to: '/admin/price-check' },
+      { icon: Cloud, label: 'Cloud Sync', to: '/admin/sync' },
+    ],
+  },
+  {
+    title: 'Purchase (Stock In)',
+    items: [
+      { icon: Truck, label: 'Purchase List', to: '/admin/purchases', end: true },
+      { icon: PlusCircle, label: 'Record Purchase', to: '/admin/purchases/new' },
+    ],
+  },
+  {
+    title: 'Inventory (Stock)',
+    items: [
+      { icon: Package, label: 'Inventory List', to: '/admin/inventory', end: true },
+      { icon: PlusCircle, label: 'Add Product', to: '/admin/inventory/add' },
+    ],
+  },
+  {
+    title: 'Sale (Stock Out)',
+    items: [
+      { icon: ShoppingCart, label: 'Record Sale', to: '/admin/sales/new' },
+      { icon: History, label: 'Sales History', to: '/admin/sales/history' },
+      { icon: NotebookTabs, label: 'Customer Ledger', to: '/admin/debts' },
+    ],
+  },
+  {
+    title: 'Website',
+    items: [
+      { icon: FolderKanban, label: 'Projects', to: '/admin/projects' },
+      { icon: Layers, label: 'Materials (Web)', to: '/admin/materials' },
+    ],
+  },
 ];
 
 export default function AdminLayout() {
@@ -78,15 +106,32 @@ export default function AdminLayout() {
         </div>
 
         {/* Nav */}
-        <nav style={{ flex: 1, padding: '16px 10px', overflowY: 'auto' }}>
-          {NAV_ITEMS.map(item => (
-            <NavLink key={item.to} to={item.to} end={item.end}
-              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-              onClick={() => isMobile && setSidebarOpen(false)}
-              style={{ marginBottom: 4, justifyContent: (sidebarOpen || isMobile) ? 'flex-start' : 'center', title: (!sidebarOpen && !isMobile) ? item.label : undefined }}>
-              <item.icon size={18} style={{ flexShrink: 0 }} />
-              {(sidebarOpen || isMobile) && <span style={{ whiteSpace: 'nowrap', overflow: 'hidden' }}>{item.label}</span>}
-            </NavLink>
+        <nav style={{ flex: 1, padding: '12px 10px', overflowY: 'auto' }}>
+          {NAV_SECTIONS.map((section, sIdx) => (
+            <div key={section.title} style={{ marginBottom: sIdx < NAV_SECTIONS.length - 1 ? 14 : 4 }}>
+              {(sidebarOpen || isMobile) && (
+                <div style={{
+                  fontSize: '0.65rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.09em',
+                  color: 'var(--color-ash)',
+                  padding: '0 10px 6px',
+                  opacity: 0.85,
+                }}>
+                  {section.title}
+                </div>
+              )}
+              {section.items.map(item => (
+                <NavLink key={item.to} to={item.to} end={item.end}
+                  className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+                  onClick={() => isMobile && setSidebarOpen(false)}
+                  style={{ marginBottom: 3, justifyContent: (sidebarOpen || isMobile) ? 'flex-start' : 'center', title: (!sidebarOpen && !isMobile) ? item.label : undefined }}>
+                  <item.icon size={18} style={{ flexShrink: 0 }} />
+                  {(sidebarOpen || isMobile) && <span style={{ whiteSpace: 'nowrap', overflow: 'hidden' }}>{item.label}</span>}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 

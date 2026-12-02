@@ -18,6 +18,7 @@ export default function ProductDetail() {
   const navigate = useNavigate();
   const [product, setProduct] = useState(null);
   const [salesHistory, setSalesHistory] = useState([]);
+  const [purchaseHistory, setPurchaseHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({});
@@ -26,12 +27,14 @@ export default function ProductDetail() {
 
   const fetch = async () => {
     try {
-      const [res, salesRes] = await Promise.all([
+      const [res, salesRes, purRes] = await Promise.all([
         axios.get(`/api/products/${id}`),
-        axios.get(`/api/sales/product/${id}`)
+        axios.get(`/api/sales/product/${id}`),
+        axios.get(`/api/purchases/product/${id}`).catch(() => ({ data: [] })),
       ]);
       setProduct(res.data);
       setSalesHistory(salesRes.data);
+      setPurchaseHistory(purRes.data || []);
       setEditForm({
         name: res.data.name,
         category: res.data.category,
@@ -240,9 +243,44 @@ export default function ProductDetail() {
         )}
       </div>
 
+      {/* Purchase History */}
+      <div className="glass-card" style={{ padding: 24, marginBottom: 20 }}>
+        <div style={{ fontWeight: 700, marginBottom: 20 }}>Purchase History (Stock In) for {product.name}</div>
+        {purchaseHistory.length === 0 ? (
+          <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>No purchases recorded for this product yet.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Purchase #</th>
+                  <th>Supplier</th>
+                  <th>Qty</th>
+                  <th>Cost / Unit</th>
+                  <th>Total Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {purchaseHistory.map((pur) => (
+                  <tr key={pur.purchaseId}>
+                    <td style={{ fontSize: '0.8rem', color: 'var(--color-ash)' }}>{new Date(pur.purchaseDate).toLocaleDateString('en-IN')}</td>
+                    <td style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: '#2563eb' }}>{pur.purchaseNumber}</td>
+                    <td>{pur.supplierName || 'Walk-in Supplier'}</td>
+                    <td style={{ fontWeight: 700 }}>{pur.quantity}</td>
+                    <td>{fmt(pur.purchasePrice)}</td>
+                    <td style={{ color: '#2563eb', fontWeight: 600 }}>{fmt(pur.totalCost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Sales History */}
       <div className="glass-card" style={{ padding: 24, marginBottom: 40 }}>
-        <div style={{ fontWeight: 700, marginBottom: 20 }}>Sales History for {product.name}</div>
+        <div style={{ fontWeight: 700, marginBottom: 20 }}>Sales History (Stock Out) for {product.name}</div>
         {salesHistory.length === 0 ? (
           <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>No sales recorded for this product yet.</p>
         ) : (

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Search, Plus, Trash2, ShoppingCart, ChevronDown } from 'lucide-react';
+import { Search, Plus, Trash2, ShoppingCart, Printer, CheckCircle2 } from 'lucide-react';
+import ThermalPrintModal from '../../components/common/ThermalPrintModal';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -22,9 +23,15 @@ export default function RecordSale() {
   const [amountPaid, setAmountPaid] = useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
+  const [completedSale, setCompletedSale] = useState(null);
+  const [printOpen, setPrintOpen] = useState(false);
+
+  const loadProducts = () => {
+    axios.get('/api/products', { params: { limit: 200 } }).then(r => setProducts(r.data.products || []));
+  };
 
   useEffect(() => {
-    axios.get('/api/products', { params: { limit: 200 } }).then(r => setProducts(r.data.products || []));
+    loadProducts();
   }, []);
 
   const handleSearch = (q) => {
@@ -64,28 +71,73 @@ export default function RecordSale() {
     if (items.length === 0) return toast.error('Add at least one item.');
     setLoading(true);
     try {
-      await axios.post('/api/sales', {
+      const res = await axios.post('/api/sales', {
         customerName, customerPhone,
         items: items.map(i => ({ productId: i.productId, sellingPrice: i.sellingPrice, quantity: i.quantity })),
         discount: Number(discount),
         paymentMode, paymentStatus,
-        amountPaid: paymentStatus === 'Paid' ? totalAmount : Number(amountPaid),
+        amountPaid: paymentStatus === 'Paid' ? totalAmount : paymentStatus === 'Pending' ? 0 : Number(amountPaid || 0),
         note,
       });
       toast.success('Sale recorded successfully!');
-      navigate('/admin/sales/history');
+      setCompletedSale(res.data.sale);
+      setPrintOpen(true);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to record sale.');
     } finally { setLoading(false); }
   };
 
+  const resetSaleForm = () => {
+    setItems([]);
+    setDiscount(0);
+    setCustomerName('');
+    setCustomerPhone('');
+    setPaymentMode('Cash');
+    setPaymentStatus('Paid');
+    setAmountPaid('');
+    setNote('');
+    setCompletedSale(null);
+    setPrintOpen(false);
+    loadProducts();
+  };
+
   return (
     <div style={{ maxWidth: 800 }}>
       <div style={{ marginBottom: 24 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#16a34a', background: '#f0fdf4', padding: '4px 10px', borderRadius: 999, marginBottom: 8 }}>
+          <ShoppingCart size={13} /> Stock Out • Customer Sale
+        </div>
         <h1 className="font-display" style={{ fontSize: '1.6rem', fontWeight: 800 }}>Record Sale</h1>
-        <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>Add items and complete the transaction.</p>
+        <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>Add items, complete the transaction, and print 80mm thermal receipt.</p>
       </div>
 
+      {completedSale ? (
+        <motion.div
+          className="glass-card"
+          style={{ padding: 32, textAlign: 'center', border: '1px solid rgba(34,197,94,0.3)' }}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+        >
+          <CheckCircle2 size={48} color="#16a34a" style={{ margin: '0 auto 12px' }} />
+          <h2 className="font-display" style={{ fontSize: '1.35rem', fontWeight: 800, marginBottom: 6 }}>
+            Sale Complete! ({completedSale.invoiceNumber})
+          </h2>
+          <p style={{ color: 'var(--color-ash)', fontSize: '0.9rem', marginBottom: 22 }}>
+            Customer: <strong>{completedSale.customerName}</strong> · Total: <strong style={{ color: 'var(--color-lime-dark)' }}>{fmt(completedSale.totalAmount)}</strong>
+          </p>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => setPrintOpen(true)} className="btn-primary" style={{ gap: 8 }}>
+              <Printer size={16} /> Print 80mm Receipt
+            </button>
+            <button type="button" onClick={resetSaleForm} className="btn-outline">
+              + New Sale
+            </button>
+            <button type="button" onClick={() => navigate('/admin/sales/history')} className="btn-ghost">
+              Go to Sales History
+            </button>
+          </div>
+        </motion.div>
+      ) : (
       <form onSubmit={handleSubmit}>
         {/* Customer Info */}
         <div className="glass-card" style={{ padding: 24, marginBottom: 16 }}>
@@ -215,8 +267,8 @@ export default function RecordSale() {
               paymentStatus !== 'Paid' ? { label: 'Amount Due', value: fmt(totalAmount - (amountPaid || 0)), color: '#f87171' } : null,
             ].filter(Boolean).map(r => (
               <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid rgba(0,0,0,0.04)' }}>
-                <span style={{ color: r.bold ? 'var(--color-white)' : 'var(--color-ash)', fontWeight: r.bold ? 700 : 400, fontSize: r.big ? '1rem' : '0.875rem' }}>{r.label}</span>
-                <span style={{ fontWeight: 700, color: r.color || (r.bold ? 'var(--color-lime-dark)' : 'var(--color-white)'), fontSize: r.big ? '1.1rem' : '0.9rem' }}>{r.value}</span>
+                <span style={{ color: r.bold ? 'var(--color-dark)' : 'var(--color-ash)', fontWeight: r.bold ? 700 : 400, fontSize: r.big ? '1rem' : '0.875rem' }}>{r.label}</span>
+                <span style={{ fontWeight: 700, color: r.color || (r.bold ? 'var(--color-lime-dark)' : 'var(--color-dark)'), fontSize: r.big ? '1.1rem' : '0.9rem' }}>{r.value}</span>
               </div>
             ))}
           </div>
@@ -226,6 +278,15 @@ export default function RecordSale() {
           {loading ? 'Recording...' : `Record Sale · ${fmt(totalAmount)}`}
         </button>
       </form>
+      )}
+
+      {/* Thermal Receipt Print Modal */}
+      <ThermalPrintModal
+        isOpen={printOpen}
+        onClose={() => setPrintOpen(false)}
+        type="sale"
+        data={completedSale}
+      />
     </div>
   );
 }

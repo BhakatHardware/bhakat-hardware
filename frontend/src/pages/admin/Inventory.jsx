@@ -55,12 +55,20 @@ export default function Inventory() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-lime-dark)', background: 'rgba(101,163,13,0.1)', padding: '4px 10px', borderRadius: 999, marginBottom: 8 }}>
+            <Package size={13} /> Current Stock in Hand
+          </div>
           <h1 className="font-display" style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: 4 }}>Inventory</h1>
           <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>{total} products across all categories</p>
         </div>
-        <Link to="/admin/inventory/add" className="btn-primary">
-          <Plus size={16} /> Add Product
-        </Link>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <Link to="/admin/purchases/new" className="btn-outline" style={{ fontSize: '0.85rem' }}>
+            + Record Purchase
+          </Link>
+          <Link to="/admin/inventory/add" className="btn-primary">
+            <Plus size={16} /> Add Product
+          </Link>
+        </div>
       </div>
 
       {/* Filters */}

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import axios from 'axios';
-import { Receipt, TrendingUp } from 'lucide-react';
+import { Receipt, Printer, Plus, ShoppingCart } from 'lucide-react';
+import ThermalPrintModal from '../../components/common/ThermalPrintModal';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -13,6 +15,7 @@ export default function SalesHistory() {
   const [endDate, setEndDate] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
   const [expanded, setExpanded] = useState(null);
+  const [printSale, setPrintSale] = useState(null);
 
   const fetchSales = async () => {
     setLoading(true);
@@ -41,9 +44,17 @@ export default function SalesHistory() {
 
   return (
     <div>
-      <div style={{ marginBottom: 24 }}>
-        <h1 className="font-display" style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: 4 }}>Sales History</h1>
-        <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>{total} transactions found</p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
+        <div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#16a34a', background: '#f0fdf4', padding: '4px 10px', borderRadius: 999, marginBottom: 8 }}>
+            <ShoppingCart size={13} /> Stock Out • Sales
+          </div>
+          <h1 className="font-display" style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: 4 }}>Sales History</h1>
+          <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>{total} transactions found</p>
+        </div>
+        <Link to="/admin/sales/new" className="btn-primary">
+          <Plus size={16} /> Record Sale
+        </Link>
       </div>
 
       {/* Summary */}
@@ -117,7 +128,20 @@ export default function SalesHistory() {
                     <td style={{ fontWeight: 700, color: 'var(--color-lime-dark)' }}>{fmt(sale.totalProfit)}</td>
                     <td style={{ fontSize: '0.8rem', color: 'var(--color-ash)' }}>{sale.paymentMode}</td>
                     <td>{statusBadge(sale.paymentStatus)}</td>
-                    <td style={{ color: 'var(--color-ash)', fontSize: '0.8rem' }}>{expanded === sale._id ? '▲' : '▼'}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => setPrintSale(sale)}
+                          className="btn-outline"
+                          style={{ padding: '4px 10px', fontSize: '0.75rem', gap: 5 }}
+                          title="Print 80mm Receipt"
+                        >
+                          <Printer size={13} /> Print
+                        </button>
+                        <span style={{ color: 'var(--color-ash)', fontSize: '0.8rem' }}>{expanded === sale._id ? '▲' : '▼'}</span>
+                      </div>
+                    </td>
                   </tr>
                   {expanded === sale._id && (
                     <tr key={`${sale._id}-detail`}>
@@ -145,6 +169,13 @@ export default function SalesHistory() {
           </table>
         </div>
       </motion.div>
+
+      <ThermalPrintModal
+        isOpen={!!printSale}
+        onClose={() => setPrintSale(null)}
+        type="sale"
+        data={printSale}
+      />
     </div>
   );
 }

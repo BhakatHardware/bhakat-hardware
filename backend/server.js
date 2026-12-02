@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 // Routes
 import authRoutes from './routes/route.auth.js';
 import productRoutes from './routes/route.product.js';
+import purchaseRoutes from './routes/route.purchase.js';
 import saleRoutes from './routes/route.sale.js';
 import projectRoutes from './routes/route.project.js';
 import materialRoutes from './routes/route.material.js';
@@ -15,6 +16,7 @@ import dashboardRoutes from './routes/route.dashboard.js';
 import uploadRoutes from './routes/route.upload.js';
 import debtRoutes from './routes/route.debt.js';
 import syncRoutes from './routes/route.sync.js';
+import printerRoutes from './routes/route.printer.js';
 
 dotenv.config();
 
@@ -38,6 +40,7 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
+app.use('/api/purchases', purchaseRoutes);
 app.use('/api/sales', saleRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/materials', materialRoutes);
@@ -45,6 +48,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/debts', debtRoutes);
 app.use('/api/sync', syncRoutes);
+app.use('/api/printer', printerRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

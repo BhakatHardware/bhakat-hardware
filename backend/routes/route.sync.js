@@ -7,10 +7,20 @@ import { v2 as cloudinary } from 'cloudinary';
 import authMiddleware from '../middleware/middleware.auth.js';
 
 import Product from '../models/model.product.js';
+import Purchase from '../models/model.purchase.js';
 import Sale from '../models/model.sale.js';
 import Debt from '../models/model.debt.js';
 import Material from '../models/model.material.js';
 import Project from '../models/model.project.js';
+
+const SYNC_COLLECTIONS = [
+  { model: Product, col: 'products' },
+  { model: Purchase, col: 'purchases' },
+  { model: Sale, col: 'sales' },
+  { model: Debt, col: 'debts' },
+  { model: Material, col: 'materials' },
+  { model: Project, col: 'projects' },
+];
 
 const router = express.Router();
 const __filename = fileURLToPath(import.meta.url);
@@ -72,8 +82,9 @@ async function withCloudConnection(callback) {
 // 1. GET /api/sync/status — Current database & sync status
 router.get('/status', authMiddleware, async (req, res) => {
   try {
-    const [products, sales, debts, materials, projects] = await Promise.all([
+    const [products, purchases, sales, debts, materials, projects] = await Promise.all([
       Product.countDocuments(),
+      Purchase.countDocuments(),
       Sale.countDocuments(),
       Debt.countDocuments(),
       Material.countDocuments(),
@@ -93,7 +104,7 @@ router.get('/status', authMiddleware, async (req, res) => {
     res.json({
       isLocal: (process.env.MONGO_URI || '').includes('127.0.0.1') || (process.env.MONGO_URI || '').includes('localhost'),
       hasCloudConfig: !!process.env.CLOUD_MONGO_URI,
-      counts: { products, sales, debts, materials, projects },
+      counts: { products, purchases, sales, debts, materials, projects },
       pendingImages,
       lastSyncedAt: meta.lastSyncedAt,
       lastAction: meta.lastAction,
@@ -146,13 +157,7 @@ router.post('/push', authMiddleware, async (req, res) => {
 
     // Step 2: Push collections to Cloud Atlas
     const pushResults = await withCloudConnection(async (cloudConn) => {
-      const collections = [
-        { model: Product, col: 'products' },
-        { model: Sale, col: 'sales' },
-        { model: Debt, col: 'debts' },
-        { model: Material, col: 'materials' },
-        { model: Project, col: 'projects' },
-      ];
+      const collections = SYNC_COLLECTIONS;
 
       const stats = {};
 
@@ -198,13 +203,7 @@ router.post('/push', authMiddleware, async (req, res) => {
 router.post('/pull', authMiddleware, async (req, res) => {
   try {
     const pullResults = await withCloudConnection(async (cloudConn) => {
-      const collections = [
-        { model: Product, col: 'products' },
-        { model: Sale, col: 'sales' },
-        { model: Debt, col: 'debts' },
-        { model: Material, col: 'materials' },
-        { model: Project, col: 'projects' },
-      ];
+      const collections = SYNC_COLLECTIONS;
 
       const stats = {};
 
@@ -250,13 +249,7 @@ router.post('/two-way', authMiddleware, async (req, res) => {
   try {
     // 1. Pull changes from cloud first (e.g. overnight changes by father)
     const pullStats = await withCloudConnection(async (cloudConn) => {
-      const collections = [
-        { model: Product, col: 'products' },
-        { model: Sale, col: 'sales' },
-        { model: Debt, col: 'debts' },
-        { model: Material, col: 'materials' },
-        { model: Project, col: 'projects' },
-      ];
+      const collections = SYNC_COLLECTIONS;
 
       const stats = {};
       for (const { model, col } of collections) {
@@ -283,13 +276,7 @@ router.post('/two-way', authMiddleware, async (req, res) => {
 
     // 3. Push local changes to Cloud Atlas
     const pushStats = await withCloudConnection(async (cloudConn) => {
-      const collections = [
-        { model: Product, col: 'products' },
-        { model: Sale, col: 'sales' },
-        { model: Debt, col: 'debts' },
-        { model: Material, col: 'materials' },
-        { model: Project, col: 'projects' },
-      ];
+      const collections = SYNC_COLLECTIONS;
 
       const stats = {};
       for (const { model, col } of collections) {
