@@ -517,7 +517,7 @@ export function ThermalPrintModal({
                     {modalHeading}
                   </h2>
                   <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span>ATPOS HL-300 • {settings.paperWidth || '75mm'} Thermal</span>
+                    <span>ATPOS HL-300 • {settings.paperWidth || '79mm'} Thermal</span>
                     {printerEnv.viaLocalBridge && (
                       <span style={{ color: '#16a34a', fontWeight: 700 }}>· Local PC USB Bridge</span>
                     )}
@@ -566,15 +566,17 @@ export function ThermalPrintModal({
                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-ash)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
                   {settings.paperWidth === '58mm'
                     ? '58mm (2-Inch)'
+                    : settings.paperWidth === '75mm'
+                    ? '75mm (Compact)'
                     : settings.paperWidth === '80mm'
                     ? '80mm (Wide 3-Inch)'
-                    : '75mm (Thermal Roll)'}{' '}
+                    : '79mm (Thermal Roll)'}{' '}
                   Receipt Preview
                 </div>
 
                 <div
                   style={{
-                    width: settings.paperWidth === '58mm' ? 240 : settings.paperWidth === '80mm' ? 320 : 290,
+                    width: settings.paperWidth === '58mm' ? 240 : settings.paperWidth === '75mm' ? 290 : settings.paperWidth === '80mm' ? 320 : 306,
                     background: '#ffffff',
                     color: '#0f172a',
                     padding: '14px 12px 22px',
@@ -618,12 +620,12 @@ export function ThermalPrintModal({
                     <div className="glass-card" style={{ padding: 20 }}>
                       <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 6 }}>
                         {printerEnv.cloudNoSpooler && settings.usbMode !== 'webusb'
-                          ? `${settings.paperWidth || '75mm'} Thermal Print (Cloud Mode)`
+                          ? `${settings.paperWidth || '79mm'} Thermal Print (Cloud Mode)`
                           : 'Direct USB Thermal Print'}
                       </div>
                       <p style={{ fontSize: '0.8rem', color: 'var(--color-ash)', marginBottom: 16 }}>
                         {printerEnv.cloudNoSpooler && settings.usbMode !== 'webusb'
-                          ? `Prints cleanly at exact ${settings.paperWidth || '75mm'} receipt width through your browser/Windows printer driver.`
+                          ? `Prints cleanly at exact ${settings.paperWidth || '79mm'} receipt width through your browser/Windows printer driver.`
                           : printerEnv.viaLocalBridge
                           ? `Bridged from Vercel to your shop PC (${printerEnv.bridgeUrl}) for silent USB auto-cut printing.`
                           : 'Sends the bill straight to your USB ATPOS HL-300 printer & cuts automatically — no browser A4 print popup.'}
@@ -654,7 +656,7 @@ export function ThermalPrintModal({
                             {settings.usbMode === 'webusb'
                               ? 'Direct WebUSB Device'
                               : printerEnv.cloudNoSpooler
-                              ? `Cloud Host (Use ${settings.paperWidth || '75mm'} Driver Print)`
+                              ? `Cloud Host (Use ${settings.paperWidth || '79mm'} Driver Print)`
                               : settings.usbPrinterName && settings.usbPrinterName !== 'auto'
                               ? settings.usbPrinterName
                               : detectedThermal
@@ -691,7 +693,7 @@ export function ThermalPrintModal({
                             }}
                           >
                             <Printer size={19} />
-                            <span>Print {settings.paperWidth || '75mm'} Receipt Now</span>
+                            <span>Print {settings.paperWidth || '79mm'} Receipt Now</span>
                           </button>
                           <button
                             type="button"
@@ -743,7 +745,7 @@ export function ThermalPrintModal({
                               gap: 6,
                             }}
                           >
-                            <Printer size={14} /> {settings.paperWidth || '75mm'} Browser Print Fallback
+                            <Printer size={14} /> {settings.paperWidth || '79mm'} Browser Print Fallback
                           </button>
                         </div>
                       )}
@@ -765,7 +767,7 @@ export function ThermalPrintModal({
                       </div>
                       <p style={{ margin: 0, lineHeight: 1.55 }}>
                         {printerEnv.cloudNoSpooler
-                          ? `Render cloud server cannot reach a physical USB cable directly. Click "Print ${settings.paperWidth || '75mm'} Receipt Now" above and pick your ATPOS printer (select Margins: None / Scale: 100% once in Chrome), OR run your local backend on this Windows PC (localhost:5000) and hit Refresh above for silent auto-cut printing even from Vercel.`
+                          ? `Render cloud server cannot reach a physical USB cable directly. Click "Print ${settings.paperWidth || '79mm'} Receipt Now" above and pick your ATPOS printer (select Margins: None / Scale: 100% once in Chrome), OR run your local backend on this Windows PC (localhost:5000) and hit Refresh above for silent auto-cut printing even from Vercel.`
                           : 'Plug the ATPOS HL-300 USB cable into this Windows PC and install its driver. Click USB Setup above once if you want to lock a specific USB printer name or test the cutter.'}
                       </p>
                     </div>
@@ -782,7 +784,7 @@ export function ThermalPrintModal({
                           <label className="input-label" style={{ marginBottom: 0 }}>Windows USB Printer</label>
                           <button
                             type="button"
-                            onClick={loadUsbPrinters}
+                            onClick={() => loadUsbPrinters()}
                             className="btn-ghost"
                             style={{ padding: '2px 6px', fontSize: '0.72rem', gap: 4 }}
                           >
@@ -876,10 +878,11 @@ export function ThermalPrintModal({
                             <label className="input-label">Paper Width</label>
                             <select
                               className="input-field"
-                              value={settings.paperWidth || '75mm'}
+                              value={settings.paperWidth || '79mm'}
                               onChange={(e) => setSettings({ ...settings, paperWidth: e.target.value })}
                             >
-                              <option value="75mm">75mm (ATPOS HL-300 · 42 chars)</option>
+                              <option value="79mm">79mm (ATPOS HL-300 Default · 44 chars)</option>
+                              <option value="75mm">75mm (Compact · 42 chars)</option>
                               <option value="80mm">80mm (Wide 3-Inch · 46 chars)</option>
                               <option value="58mm">58mm (2-Inch · 32 chars)</option>
                             </select>

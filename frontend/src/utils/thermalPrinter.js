@@ -9,8 +9,8 @@ import axios from 'axios';
  * 2. Fallback: Chrome WebUSB (navigator.usb -> USB Printer OUT endpoint)
  */
 
-const SETTINGS_KEY = 'bh_printer_settings_usb_v3';
-const LEGACY_SETTINGS_KEY = 'bh_printer_settings_usb_v2';
+const SETTINGS_KEY = 'bh_printer_settings_usb_v4';
+const LEGACY_KEYS = ['bh_printer_settings_usb_v3', 'bh_printer_settings_usb_v2'];
 
 export const DEFAULT_PRINTER_SETTINGS = {
   shopName: 'BHAKAT HARDWARE',
@@ -19,7 +19,7 @@ export const DEFAULT_PRINTER_SETTINGS = {
   phone: '+91 91537 60277',
   gstin: '19AMNPB6339A1Z7',
   footer: 'Thank you for your business! Visit Again.',
-  paperWidth: '75mm', // '75mm' (42 chars default) | '80mm' (46 chars) | '58mm' (32 chars)
+  paperWidth: '79mm', // '79mm' (44 chars default) | '75mm' (42 chars) | '80mm' (46 chars) | '58mm' (32 chars)
   usbPrinterName: 'auto', // 'auto' or exact Windows USB printer name
   usbMode: 'windows', // 'windows' (Windows USB Driver RAW) | 'webusb' (Chrome WebUSB)
   localBridgeUrl: 'http://localhost:5000', // Local PC print bridge when opening deployed Vercel app
@@ -31,17 +31,19 @@ export const getPrinterSettings = () => {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) return { ...DEFAULT_PRINTER_SETTINGS, ...JSON.parse(raw) };
 
-    // One-time migration from v2 settings -> carry over shop info/printer, default paper to 75mm
-    const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
-    if (legacyRaw) {
-      const legacy = JSON.parse(legacyRaw);
-      const migrated = {
-        ...DEFAULT_PRINTER_SETTINGS,
-        ...legacy,
-        paperWidth: legacy.paperWidth === '58mm' ? '58mm' : '75mm',
-      };
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(migrated));
-      return migrated;
+    // One-time migration from v2/v3 settings -> carry over shop info/printer, default paper to 79mm
+    for (const k of LEGACY_KEYS) {
+      const legacyRaw = localStorage.getItem(k);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        const migrated = {
+          ...DEFAULT_PRINTER_SETTINGS,
+          ...legacy,
+          paperWidth: legacy.paperWidth === '58mm' ? '58mm' : '79mm',
+        };
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(migrated));
+        return migrated;
+      }
     }
   } catch { /* ignore */ }
   return { ...DEFAULT_PRINTER_SETTINGS };
@@ -150,8 +152,9 @@ class EscPosBuilder {
     }
 
     // 75mm (42 chars): 17 + 1 + 6 + 1 + 7 + 1 + 9 = 42
+    // 79mm (44 chars): 19 + 1 + 6 + 1 + 7 + 1 + 9 = 44
     // 80mm (46 chars): 20 + 1 + 6 + 1 + 8 + 1 + 9 = 46
-    const nameW = this.charsPerLine >= 46 ? 20 : 17;
+    const nameW = this.charsPerLine >= 46 ? 20 : this.charsPerLine >= 44 ? 19 : 17;
     const rateW = this.charsPerLine >= 46 ? 8 : 7;
     const qtyW = 6;
     const amtW = 9;
@@ -211,8 +214,9 @@ class EscPosBuilder {
 
 const getChars = (settings) => {
   if (settings?.paperWidth === '58mm') return 32;
+  if (settings?.paperWidth === '75mm') return 42;
   if (settings?.paperWidth === '80mm') return 46;
-  return 42; // '75mm' default
+  return 44; // '79mm' default (slight inset margin for 79mm roll)
 };
 
 function appendStoreHeader(b, settings) {
@@ -636,8 +640,8 @@ export async function printDirectUsb(uint8Bytes, settings = getPrinterSettings()
  */
 export function printThermalReceiptIframe(receiptElement, settings = getPrinterSettings()) {
   if (!receiptElement) return;
-  const widthMm = settings.paperWidth === '58mm' ? '58mm' : settings.paperWidth === '80mm' ? '80mm' : '75mm';
-  const innerWidthMm = settings.paperWidth === '58mm' ? '52mm' : settings.paperWidth === '80mm' ? '74mm' : '68mm';
+  const widthMm = settings.paperWidth === '58mm' ? '58mm' : settings.paperWidth === '75mm' ? '75mm' : settings.paperWidth === '80mm' ? '80mm' : '79mm';
+  const innerWidthMm = settings.paperWidth === '58mm' ? '52mm' : settings.paperWidth === '75mm' ? '68mm' : settings.paperWidth === '80mm' ? '74mm' : '72mm';
 
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
