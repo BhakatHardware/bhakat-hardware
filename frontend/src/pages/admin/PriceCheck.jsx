@@ -336,6 +336,11 @@ export default function PriceCheck() {
                         >
                           {fmt(p.sellingPrice)}
                         </div>
+                        {p.gstIncluded && p.gstRate > 0 && (
+                          <div style={{ fontSize: '0.68rem', color: '#2563eb', fontWeight: 700, marginTop: 2 }}>
+                            Incl. {p.gstRate}% GST
+                          </div>
+                        )}
                       </div>
 
                       {/* Quantity Left */}

@@ -15,6 +15,12 @@ const saleItemSchema = new mongoose.Schema({
   isUnlisted: { type: Boolean, default: false },
   isRecordedInInventory: { type: Boolean, default: true },
 
+  // Inclusive GST details (when sellingPrice includes GST)
+  gstIncluded: { type: Boolean, default: false },
+  gstRate: { type: Number, default: 0 },
+  taxableAmount: { type: Number, default: 0 },
+  gstAmount: { type: Number, default: 0 },
+
   // Computed profit for this line item
   totalRevenue: { type: Number, required: true },
   totalCost: { type: Number, default: 0 },
@@ -30,6 +36,8 @@ const saleSchema = new mongoose.Schema({
   // Totals
   subtotal: { type: Number, required: true },
   totalAmount: { type: Number, required: true },
+  totalTaxableAmount: { type: Number, default: 0 },
+  totalGstAmount: { type: Number, default: 0 },
   totalCost: { type: Number, default: 0 },
   totalProfit: { type: Number, default: 0 },
 

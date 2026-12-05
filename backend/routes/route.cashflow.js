@@ -63,6 +63,9 @@ router.get('/', async (req, res) => {
         direction: m.direction,
         amount: Number(m.amount || 0),
         title: m.title || m.type,
+        category: m.category || 'general',
+        workerName: m.workerName || '',
+        attendanceType: m.attendanceType || '',
         note: m.note || '',
         date: m.entryDate || m.createdAt,
         isManual: true,
@@ -158,12 +161,15 @@ router.get('/', async (req, res) => {
       totalOut: 0,
       netBalance: 0,
       nonCashSales,
+      workerWages: 0,
+      permanentPaid: [],
       counts: {
         all: entries.length,
         'Cash In': 0,
         'Cash Out': 0,
         'Cash Deposit': 0,
         'Cash Withdraw': 0,
+        'Worker Wages': 0,
       },
     };
 
@@ -176,13 +182,28 @@ router.get('/', async (req, res) => {
       if (item.direction === 'in') summary.totalIn += item.amount;
       else summary.totalOut += item.amount;
 
+      if (item.category === 'worker_permanent' || item.category === 'worker_temporary') {
+        summary.workerWages += item.amount;
+        summary.counts['Worker Wages']++;
+      }
+      if (item.category === 'worker_permanent') {
+        summary.permanentPaid.push({
+          _id: item._id,
+          attendanceType: item.attendanceType || 'Full Day',
+          amount: item.amount,
+          workerName: item.workerName || 'Permanent Worker',
+        });
+      }
+
       if (summary.counts[item.type] !== undefined) {
         summary.counts[item.type]++;
       }
     }
     summary.netBalance = summary.totalIn - summary.totalOut;
 
-    const filteredEntries = type && type !== 'All'
+    const filteredEntries = type === 'Worker Wages'
+      ? entries.filter((e) => e.category === 'worker_permanent' || e.category === 'worker_temporary')
+      : type && type !== 'All'
       ? entries.filter((e) => e.type === type)
       : entries;
 
@@ -195,7 +216,7 @@ router.get('/', async (req, res) => {
 // POST /api/cashflow — Record a manual Cash In / Cash Out / Cash Withdraw / Cash Deposit entry
 router.post('/', async (req, res) => {
   try {
-    const { type, direction, amount, title, note, entryDate } = req.body;
+    const { type, direction, amount, title, note, entryDate, category, workerName, attendanceType } = req.body;
 
     const validTypes = ['Cash In', 'Cash Out', 'Cash Withdraw', 'Cash Deposit'];
     if (!validTypes.includes(type)) {
@@ -209,12 +230,17 @@ router.post('/', async (req, res) => {
 
     const defaultDir = (type === 'Cash In' || type === 'Cash Deposit') ? 'in' : 'out';
     const resolvedDir = direction === 'in' || direction === 'out' ? direction : defaultDir;
+    const validCategories = ['general', 'worker_permanent', 'worker_temporary'];
+    const validAttendance = ['', 'Full Day', 'Half Day', 'Temporary'];
 
     const entry = new Cashflow({
       type,
       direction: resolvedDir,
       amount: numAmount,
       title: title?.trim() || type,
+      category: validCategories.includes(category) ? category : 'general',
+      workerName: workerName?.trim() || '',
+      attendanceType: validAttendance.includes(attendanceType) ? attendanceType : '',
       note: note?.trim() || '',
       entryDate: entryDate ? new Date(entryDate) : new Date(),
     });

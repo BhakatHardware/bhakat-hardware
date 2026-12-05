@@ -21,6 +21,21 @@ const cashflowSchema = new mongoose.Schema({
     trim: true,
     default: '',
   },
+  category: {
+    type: String,
+    enum: ['general', 'worker_permanent', 'worker_temporary'],
+    default: 'general',
+  },
+  workerName: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  attendanceType: {
+    type: String,
+    enum: ['', 'Full Day', 'Half Day', 'Temporary'],
+    default: '',
+  },
   note: {
     type: String,
     trim: true,

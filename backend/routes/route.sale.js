@@ -5,6 +5,27 @@ import authMiddleware from '../middleware/middleware.auth.js';
 
 const router = express.Router();
 
+const computeInclusiveGst = (lineRevenue, gstIncluded, gstRate) => {
+  const rev = Number(lineRevenue || 0);
+  const rate = gstIncluded ? Math.max(0, Number(gstRate) || 0) : 0;
+  if (!gstIncluded || rate <= 0 || rev <= 0) {
+    return {
+      gstIncluded: false,
+      gstRate: 0,
+      taxableAmount: Number(rev.toFixed(2)),
+      gstAmount: 0,
+    };
+  }
+  const taxable = Number((rev / (1 + rate / 100)).toFixed(2));
+  const gst = Number((rev - taxable).toFixed(2));
+  return {
+    gstIncluded: true,
+    gstRate: rate,
+    taxableAmount: taxable,
+    gstAmount: gst,
+  };
+};
+
 // POST /api/sales — Record a sale (supports inventory items, permanent price update, and unlisted items)
 router.post('/', authMiddleware, async (req, res) => {
   try {
@@ -25,6 +46,8 @@ router.post('/', authMiddleware, async (req, res) => {
     const saleItems = [];
     let subtotal = 0;
     let totalCost = 0;
+    let totalTaxableAmount = 0;
+    let totalGstAmount = 0;
 
     for (const item of items) {
       const qty = Number(item.quantity);
@@ -50,9 +73,14 @@ router.post('/', authMiddleware, async (req, res) => {
         const costPerUnit = product.isIndigenous ? 0 : Number(product.purchasePrice || 0);
         const lineRevenue = qty * price;
         const lineCost = qty * costPerUnit;
+        const useGst = item.gstIncluded !== undefined ? Boolean(item.gstIncluded) : Boolean(product.gstIncluded);
+        const useGstRate = item.gstRate !== undefined ? Number(item.gstRate) : Number(product.gstRate || 0);
+        const gstInfo = computeInclusiveGst(lineRevenue, useGst, useGstRate);
 
         subtotal += lineRevenue;
         totalCost += lineCost;
+        totalTaxableAmount += gstInfo.taxableAmount;
+        totalGstAmount += gstInfo.gstAmount;
 
         if (!product.isIndigenous) {
           product.totalStock -= qty;
@@ -74,6 +102,10 @@ router.post('/', authMiddleware, async (req, res) => {
           purchasePrice: costPerUnit,
           isUnlisted: false,
           isRecordedInInventory: true,
+          gstIncluded: gstInfo.gstIncluded,
+          gstRate: gstInfo.gstRate,
+          taxableAmount: gstInfo.taxableAmount,
+          gstAmount: gstInfo.gstAmount,
           totalRevenue: lineRevenue,
           totalCost: lineCost,
           profit: lineRevenue - lineCost,
@@ -87,7 +119,11 @@ router.post('/', authMiddleware, async (req, res) => {
 
         const price = Number(item.sellingPrice || 0);
         const lineRevenue = qty * price;
+        const gstInfo = computeInclusiveGst(lineRevenue, Boolean(item.gstIncluded), Number(item.gstRate || 0));
+
         subtotal += lineRevenue;
+        totalTaxableAmount += gstInfo.taxableAmount;
+        totalGstAmount += gstInfo.gstAmount;
 
         saleItems.push({
           product: null,
@@ -100,6 +136,10 @@ router.post('/', authMiddleware, async (req, res) => {
           purchasePrice: 0,
           isUnlisted: true,
           isRecordedInInventory: false,
+          gstIncluded: gstInfo.gstIncluded,
+          gstRate: gstInfo.gstRate,
+          taxableAmount: gstInfo.taxableAmount,
+          gstAmount: gstInfo.gstAmount,
           totalRevenue: lineRevenue,
           totalCost: 0,
           profit: lineRevenue,
@@ -122,6 +162,8 @@ router.post('/', authMiddleware, async (req, res) => {
       items: saleItems,
       subtotal,
       totalAmount,
+      totalTaxableAmount: Number(totalTaxableAmount.toFixed(2)),
+      totalGstAmount: Number(totalGstAmount.toFixed(2)),
       totalCost,
       totalProfit,
       paymentMode: paymentMode || 'Cash',
@@ -152,6 +194,8 @@ router.post('/:saleId/resolve-unlisted/:itemId', authMiddleware, async (req, res
       purchasePrice,
       sellingPrice,
       totalStock,
+      gstIncluded,
+      gstRate,
       dismissOnly,
     } = req.body;
 
@@ -178,6 +222,9 @@ router.post('/:saleId/resolve-unlisted/:itemId', authMiddleware, async (req, res
       if (!prodName) return res.status(400).json({ message: 'Product name is required.' });
       if (!prodUnit) return res.status(400).json({ message: 'Product unit is required.' });
 
+      const prodHasGst = gstIncluded !== undefined ? Boolean(gstIncluded) : Boolean(saleItem.gstIncluded);
+      const prodGstRate = prodHasGst ? Math.max(0, Number(gstRate ?? saleItem.gstRate ?? 0) || 0) : 0;
+
       linkedProduct = new Product({
         name: prodName,
         category: (category && category.trim()) || 'General Hardware',
@@ -186,6 +233,8 @@ router.post('/:saleId/resolve-unlisted/:itemId', authMiddleware, async (req, res
         location: location?.trim() || '',
         purchasePrice: purchasePrice !== undefined && purchasePrice !== '' ? Number(purchasePrice) : 0,
         sellingPrice: sellingPrice !== undefined && sellingPrice !== '' ? Number(sellingPrice) : Number(saleItem.sellingPrice || 0),
+        gstIncluded: prodHasGst,
+        gstRate: prodGstRate,
         totalStock: totalStock !== undefined && totalStock !== '' ? Math.max(0, Number(totalStock)) : 0,
       });
       await linkedProduct.save();

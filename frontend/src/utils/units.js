@@ -21,3 +21,21 @@ export const PRODUCT_UNITS = [
 ];
 
 export const UNIT_VALUES = PRODUCT_UNITS.map((u) => u.value);
+
+export const GST_SLABS = [5, 12, 18, 28];
+
+/**
+ * Splits a GST-inclusive amount into base taxable value, CGST, SGST, and total GST.
+ */
+export function calcInclusiveGst(amount, gstRate) {
+  const total = Number(amount || 0);
+  const rate = Number(gstRate || 0);
+  if (!rate || rate <= 0 || total <= 0) {
+    return { taxable: Number(total.toFixed(2)), gst: 0, cgst: 0, sgst: 0 };
+  }
+  const taxable = Number((total / (1 + rate / 100)).toFixed(2));
+  const gst = Number((total - taxable).toFixed(2));
+  const cgst = Number((gst / 2).toFixed(2));
+  const sgst = Number((gst - cgst).toFixed(2));
+  return { taxable, gst, cgst, sgst };
+}

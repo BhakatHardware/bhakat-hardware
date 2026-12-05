@@ -4,7 +4,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   Wallet, ArrowDownLeft, ArrowUpRight, Landmark, Banknote,
-  Plus, Trash2, Printer, Calendar, X, RefreshCw
+  Plus, Trash2, Printer, Calendar, X, RefreshCw, UserCheck, Users, Sun, Clock, CheckCircle2, Edit3
 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
 
@@ -62,6 +62,35 @@ const TYPE_META = {
   },
 };
 
+const WORKER_CONFIG_KEY = 'bhakat_worker_config';
+const TEMP_WORKERS_KEY = 'bhakat_temp_workers';
+
+const loadWorkerConfig = () => {
+  try {
+    const raw = localStorage.getItem(WORKER_CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        name: parsed.name || 'Permanent Worker',
+        fullDayRate: Number(parsed.fullDayRate) || 300,
+        halfDayRate: Number(parsed.halfDayRate) || 250,
+      };
+    }
+  } catch { /* ignore */ }
+  return { name: 'Permanent Worker', fullDayRate: 300, halfDayRate: 250 };
+};
+
+const loadTempWorkerNames = () => {
+  try {
+    const raw = localStorage.getItem(TEMP_WORKERS_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.length > 0) return arr;
+    }
+  } catch { /* ignore */ }
+  return ['Loading Helper', 'Unloading Labor'];
+};
+
 export default function DailyCashflow() {
   const [selectedDate, setSelectedDate] = useState(getTodayInputValue);
   const [showAllDays, setShowAllDays] = useState(false);
@@ -76,9 +105,19 @@ export default function DailyCashflow() {
     totalOut: 0,
     netBalance: 0,
     nonCashSales: 0,
-    counts: { all: 0, 'Cash In': 0, 'Cash Out': 0, 'Cash Deposit': 0, 'Cash Withdraw': 0 },
+    workerWages: 0,
+    permanentPaid: [],
+    counts: { all: 0, 'Cash In': 0, 'Cash Out': 0, 'Cash Deposit': 0, 'Cash Withdraw': 0, 'Worker Wages': 0 },
   });
   const [loading, setLoading] = useState(true);
+
+  // Worker Wages State
+  const [workerConfig, setWorkerConfig] = useState(loadWorkerConfig);
+  const [editingWorker, setEditingWorker] = useState(false);
+  const [payingWorker, setPayingWorker] = useState(false);
+  const [tempWorkersList, setTempWorkersList] = useState(loadTempWorkerNames);
+  const [tempForm, setTempForm] = useState({ workerName: '', amount: '', note: '' });
+  const [savingTemp, setSavingTemp] = useState(false);
 
   // Add Entry Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -171,6 +210,98 @@ export default function DailyCashflow() {
     }
   };
 
+  const targetWageDateIso = () => {
+    const d = showAllDays ? getTodayInputValue() : selectedDate;
+    return d ? new Date(`${d}T12:00:00`).toISOString() : new Date().toISOString();
+  };
+
+  const handleSaveWorkerConfig = (e) => {
+    e.preventDefault();
+    const next = {
+      name: workerConfig.name?.trim() || 'Permanent Worker',
+      fullDayRate: Number(workerConfig.fullDayRate) || 300,
+      halfDayRate: Number(workerConfig.halfDayRate) || 250,
+    };
+    setWorkerConfig(next);
+    try {
+      localStorage.setItem(WORKER_CONFIG_KEY, JSON.stringify(next));
+    } catch { /* ignore */ }
+    setEditingWorker(false);
+    toast.success('Permanent worker settings saved!');
+  };
+
+  const handlePayPermanentWorker = async (attendanceType) => {
+    const rate = attendanceType === 'Full Day' ? Number(workerConfig.fullDayRate || 300) : Number(workerConfig.halfDayRate || 250);
+    const workerName = workerConfig.name?.trim() || 'Permanent Worker';
+
+    const existingList = summary.permanentPaid || [];
+    if (!showAllDays && existingList.length > 0) {
+      const prev = existingList[0];
+      const ok = window.confirm(
+        `${workerName} is already marked paid (${prev.attendanceType} · ${fmt(prev.amount)}) for this date.\nRecord another ${attendanceType} (${fmt(rate)}) payment?`
+      );
+      if (!ok) return;
+    }
+
+    setPayingWorker(true);
+    try {
+      await axios.post('/api/cashflow', {
+        type: 'Cash Out',
+        direction: 'out',
+        amount: rate,
+        title: `${workerName} (${attendanceType})`,
+        category: 'worker_permanent',
+        workerName,
+        attendanceType,
+        note: `Permanent worker daily wage - ${attendanceType}`,
+        entryDate: targetWageDateIso(),
+      });
+      toast.success(`Paid ${workerName} (${attendanceType}: ${fmt(rate)})`);
+      fetchCashflow();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to record worker payment.');
+    } finally {
+      setPayingWorker(false);
+    }
+  };
+
+  const handlePayTempWorker = async (e) => {
+    e.preventDefault();
+    const wName = tempForm.workerName.trim();
+    const amt = Number(tempForm.amount);
+    if (!wName) return toast.error('Enter temporary worker name.');
+    if (!amt || amt <= 0) return toast.error('Enter a valid amount paid.');
+
+    setSavingTemp(true);
+    try {
+      await axios.post('/api/cashflow', {
+        type: 'Cash Out',
+        direction: 'out',
+        amount: amt,
+        title: `Temp Worker: ${wName}`,
+        category: 'worker_temporary',
+        workerName: wName,
+        attendanceType: 'Temporary',
+        note: tempForm.note.trim() || 'Temporary worker wage',
+        entryDate: targetWageDateIso(),
+      });
+      // Remember this temporary worker name for quick 1-tap selection next time
+      const updated = [wName, ...tempWorkersList.filter((n) => n.toLowerCase() !== wName.toLowerCase())].slice(0, 6);
+      setTempWorkersList(updated);
+      try {
+        localStorage.setItem(TEMP_WORKERS_KEY, JSON.stringify(updated));
+      } catch { /* ignore */ }
+
+      toast.success(`Paid temp worker ${wName} (${fmt(amt)})`);
+      setTempForm({ workerName: '', amount: '', note: '' });
+      fetchCashflow();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to record temporary worker payout.');
+    } finally {
+      setSavingTemp(false);
+    }
+  };
+
   const dateLabel = showAllDays
     ? 'All Time Cashflow'
     : selectedDate === getTodayInputValue()
@@ -209,7 +340,7 @@ export default function DailyCashflow() {
       </div>
 
       {/* 4 Quick Action Buttons */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12, marginBottom: 16 }}>
         {Object.entries(TYPE_META).map(([typeName, meta]) => {
           const Icon = meta.icon;
           return (
@@ -286,11 +417,231 @@ export default function DailyCashflow() {
         </div>
       </div>
 
+      {/* Worker Daily Wages Section (Permanent + Temporary Workers) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14, marginBottom: 20 }}>
+        {/* Permanent Worker Quick Wage */}
+        <div className="glass-card" style={{ padding: '16px 18px', borderLeft: '4px solid #7c3aed' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 9, background: '#ede9fe', color: '#6d28d9', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <UserCheck size={18} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--color-dark)' }}>
+                  {workerConfig.name}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--color-ash)' }}>
+                  Permanent Daily Wage · Deducts from Cash Out
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingWorker((v) => !v)}
+              className="btn-ghost"
+              style={{ padding: '4px 8px', fontSize: '0.72rem', gap: 4 }}
+              title="Edit worker name or rates"
+            >
+              <Edit3 size={12} /> {editingWorker ? 'Close' : 'Edit'}
+            </button>
+          </div>
+
+          {editingWorker ? (
+            <form onSubmit={handleSaveWorkerConfig} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', marginBottom: 10 }}>
+              <div style={{ flex: '1 1 130px' }}>
+                <label className="input-label" style={{ fontSize: '0.7rem' }}>Name</label>
+                <input
+                  className="input-field"
+                  value={workerConfig.name}
+                  onChange={(e) => setWorkerConfig((c) => ({ ...c, name: e.target.value }))}
+                  style={{ padding: '6px 8px', fontSize: '0.8rem' }}
+                />
+              </div>
+              <div style={{ flex: '1 1 80px' }}>
+                <label className="input-label" style={{ fontSize: '0.7rem' }}>Full (₹)</label>
+                <input
+                  className="input-field"
+                  type="number"
+                  min="1"
+                  value={workerConfig.fullDayRate}
+                  onChange={(e) => setWorkerConfig((c) => ({ ...c, fullDayRate: e.target.value }))}
+                  style={{ padding: '6px 8px', fontSize: '0.8rem' }}
+                />
+              </div>
+              <div style={{ flex: '1 1 80px' }}>
+                <label className="input-label" style={{ fontSize: '0.7rem' }}>Half (₹)</label>
+                <input
+                  className="input-field"
+                  type="number"
+                  min="1"
+                  value={workerConfig.halfDayRate}
+                  onChange={(e) => setWorkerConfig((c) => ({ ...c, halfDayRate: e.target.value }))}
+                  style={{ padding: '6px 8px', fontSize: '0.8rem' }}
+                />
+              </div>
+              <button type="submit" className="btn-primary" style={{ padding: '7px 14px', fontSize: '0.78rem' }}>
+                Save
+              </button>
+            </form>
+          ) : (
+            <>
+              {!showAllDays && (summary.permanentPaid || []).length > 0 && (
+                <div style={{
+                  marginBottom: 10,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  color: '#15803d',
+                  fontSize: '0.76rem',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}>
+                  <CheckCircle2 size={14} />
+                  <span>
+                    Paid for {selectedDate === getTodayInputValue() ? 'today' : selectedDate}:{' '}
+                    {(summary.permanentPaid || []).map((p) => `${p.attendanceType} (${fmt(p.amount)})`).join(' + ')}
+                  </span>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  disabled={payingWorker}
+                  onClick={() => handlePayPermanentWorker('Full Day')}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: '1.5px solid #16a34a44',
+                    background: '#f0fdf4',
+                    color: '#15803d',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <Sun size={15} /> Full Day · {fmt(workerConfig.fullDayRate)}
+                </button>
+                <button
+                  type="button"
+                  disabled={payingWorker}
+                  onClick={() => handlePayPermanentWorker('Half Day')}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: '1.5px solid #d9770644',
+                    background: '#fffbeb',
+                    color: '#b45309',
+                    fontWeight: 700,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <Clock size={15} /> Half Day · {fmt(workerConfig.halfDayRate)}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Temporary / Casual Workers Quick Payout */}
+        <div className="glass-card" style={{ padding: '16px 18px', borderLeft: '4px solid #0d9488' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 9, background: '#ccfbf1', color: '#0f766e', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <Users size={18} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--color-dark)' }}>
+                  Temporary Workers
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--color-ash)' }}>
+                  Called as needed · Quick Cash Out entry
+                </div>
+              </div>
+            </div>
+            {summary.workerWages > 0 && (
+              <span className="badge" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: '0.72rem', fontWeight: 700 }}>
+                Total Wages: {fmt(summary.workerWages)}
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+            {tempWorkersList.map((nameChip) => (
+              <button
+                key={nameChip}
+                type="button"
+                onClick={() => setTempForm((f) => ({ ...f, workerName: nameChip }))}
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  fontSize: '0.7rem',
+                  fontWeight: 600,
+                  border: '1px solid var(--color-border)',
+                  background: tempForm.workerName === nameChip ? '#ccfbf1' : 'var(--color-surface)',
+                  color: tempForm.workerName === nameChip ? '#0f766e' : 'var(--color-dark-muted)',
+                  cursor: 'pointer',
+                }}
+              >
+                {nameChip}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handlePayTempWorker} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <input
+              className="input-field"
+              placeholder="Worker name *"
+              value={tempForm.workerName}
+              onChange={(e) => setTempForm((f) => ({ ...f, workerName: e.target.value }))}
+              style={{ flex: '1.3 1 130px', padding: '7px 10px', fontSize: '0.82rem' }}
+            />
+            <input
+              className="input-field"
+              type="number"
+              min="1"
+              step="1"
+              placeholder="₹ Paid *"
+              value={tempForm.amount}
+              onChange={(e) => setTempForm((f) => ({ ...f, amount: e.target.value }))}
+              style={{ flex: '0.8 1 85px', padding: '7px 10px', fontSize: '0.82rem' }}
+            />
+            <input
+              className="input-field"
+              placeholder="Work note"
+              value={tempForm.note}
+              onChange={(e) => setTempForm((f) => ({ ...f, note: e.target.value }))}
+              style={{ flex: '1 1 110px', padding: '7px 10px', fontSize: '0.82rem' }}
+            />
+            <button
+              type="submit"
+              disabled={savingTemp}
+              className="btn-primary"
+              style={{ padding: '8px 16px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+            >
+              {savingTemp ? '...' : 'Pay'}
+            </button>
+          </form>
+        </div>
+      </div>
+
       {/* Date Filter + Type Filter Tabs */}
       <div className="glass-card" style={{ padding: 16, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
         {/* Type Filter Pills */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {['All', 'Cash In', 'Cash Out', 'Cash Deposit', 'Cash Withdraw'].map((tab) => {
+          {['All', 'Cash In', 'Cash Out', 'Cash Deposit', 'Cash Withdraw', 'Worker Wages'].map((tab) => {
             const active = activeTab === tab;
             const count = tab === 'All' ? summary.counts.all : summary.counts[tab];
             return (
@@ -427,7 +778,19 @@ export default function DailyCashflow() {
                       </span>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600, color: 'var(--color-dark)', fontSize: '0.875rem' }}>{entry.title}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <span style={{ fontWeight: 600, color: 'var(--color-dark)', fontSize: '0.875rem' }}>{entry.title}</span>
+                        {entry.category === 'worker_permanent' && (
+                          <span className="badge" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: '0.66rem', fontWeight: 700 }}>
+                            Permanent · {entry.attendanceType || 'Wage'}
+                          </span>
+                        )}
+                        {entry.category === 'worker_temporary' && (
+                          <span className="badge" style={{ background: '#ccfbf1', color: '#0f766e', fontSize: '0.66rem', fontWeight: 700 }}>
+                            Temp Worker
+                          </span>
+                        )}
+                      </div>
                       {entry.note && <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>{entry.note}</div>}
                     </td>
                     <td style={{ fontWeight: 800, fontSize: '0.95rem', color: isIn ? '#16a34a' : '#dc2626', whiteSpace: 'nowrap' }}>

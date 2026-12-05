@@ -5,7 +5,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Search, Plus, Trash2, ShoppingCart, Printer, CheckCircle2, AlertCircle, Ruler } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
-import { PRODUCT_UNITS } from '../../utils/units';
+import { PRODUCT_UNITS, GST_SLABS, calcInclusiveGst } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -78,6 +78,8 @@ export default function RecordSale() {
           sellingPrice: product.sellingPrice ?? 0,
           originalSellingPrice: product.sellingPrice ?? 0,
           updatePricePermanently: false,
+          gstIncluded: Boolean(product.gstIncluded),
+          gstRate: product.gstIncluded ? Number(product.gstRate || 18) : 0,
           quantity: 1,
           maxStock: product.isIndigenous ? null : product.totalStock,
           isIndigenous: Boolean(product.isIndigenous),
@@ -106,6 +108,8 @@ export default function RecordSale() {
         sellingPrice: '',
         originalSellingPrice: null,
         updatePricePermanently: false,
+        gstIncluded: false,
+        gstRate: 0,
         quantity: 1,
         maxStock: null,
         isUnlisted: true,
@@ -171,6 +175,20 @@ export default function RecordSale() {
     0
   );
   const totalAmount = subtotal;
+  const gstSummary = items.reduce(
+    (acc, item) => {
+      const lineRev = Number(item.sellingPrice || 0) * Number(item.quantity || 0);
+      const rate = item.gstIncluded ? Number(item.gstRate || 0) : 0;
+      const b = calcInclusiveGst(lineRev, rate);
+      return {
+        taxable: Number((acc.taxable + b.taxable).toFixed(2)),
+        gst: Number((acc.gst + b.gst).toFixed(2)),
+      };
+    },
+    { taxable: 0, gst: 0 }
+  );
+  const totalCgst = Number((gstSummary.gst / 2).toFixed(2));
+  const totalSgst = Number((gstSummary.gst - totalCgst).toFixed(2));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -197,6 +215,8 @@ export default function RecordSale() {
           sellingPrice: Number(i.sellingPrice || 0),
           quantity: Number(i.quantity),
           updatePricePermanently: Boolean(i.updatePricePermanently),
+          gstIncluded: Boolean(i.gstIncluded),
+          gstRate: i.gstIncluded ? Number(i.gstRate || 0) : 0,
           isUnlisted: Boolean(i.isUnlisted),
         })),
         paymentMode,
@@ -413,6 +433,11 @@ export default function RecordSale() {
                                 Indigenous
                               </span>
                             )}
+                            {item.gstIncluded && Number(item.gstRate) > 0 && (
+                              <span className="badge badge-blue" style={{ fontSize: '0.65rem' }}>
+                                Incl. {item.gstRate}% GST
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>
                             {item.isIndigenous ? `Made in Shop (${item.unit})` : `Stock: ${item.maxStock} ${item.unit}`}{' '}
@@ -620,7 +645,50 @@ export default function RecordSale() {
                     </div>
                   )}
 
-                  <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+                  <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: '0.76rem', fontWeight: 600, color: item.gstIncluded ? '#1d4ed8' : 'var(--color-ash)' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.gstIncluded)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setItems((prev) =>
+                              prev.map((it, i) =>
+                                i === idx
+                                  ? { ...it, gstIncluded: checked, gstRate: checked ? (it.gstRate || 18) : 0 }
+                                  : it
+                              )
+                            );
+                          }}
+                          style={{ accentColor: '#2563eb' }}
+                        />
+                        GST Included
+                      </label>
+                      {item.gstIncluded && (
+                        <>
+                          <select
+                            className="input-field"
+                            value={item.gstRate || 18}
+                            onChange={(e) => updateItem(idx, 'gstRate', Number(e.target.value))}
+                            style={{ width: 'auto', padding: '2px 8px', fontSize: '0.74rem', fontWeight: 700, color: '#1d4ed8' }}
+                          >
+                            {GST_SLABS.map((slab) => (
+                              <option key={slab} value={slab}>{slab}% GST</option>
+                            ))}
+                          </select>
+                          {(() => {
+                            const lineRev = Number(item.sellingPrice || 0) * Number(item.quantity || 0);
+                            const b = calcInclusiveGst(lineRev, item.gstRate);
+                            return lineRev > 0 ? (
+                              <span style={{ fontSize: '0.72rem', color: '#1e40af' }}>
+                                Base: ₹{b.taxable.toFixed(2)} + GST: ₹{b.gst.toFixed(2)}
+                              </span>
+                            ) : null;
+                          })()}
+                        </>
+                      )}
+                    </div>
                     <span style={{ fontWeight: 700, color: 'var(--color-lime-dark)' }}>
                       Line Total: {fmt(Number(item.sellingPrice || 0) * Number(item.quantity || 0))}
                     </span>
@@ -668,7 +736,10 @@ export default function RecordSale() {
             <div className="glass-card" style={{ padding: 24, marginBottom: 20, background: 'rgba(101,163,13,0.04)', border: '1px solid rgba(101,163,13,0.15)' }}>
               <div style={{ fontWeight: 700, marginBottom: 16, fontSize: '0.9rem', color: 'var(--color-lime-dark)' }}>Bill Summary</div>
               {[
-                { label: 'Total Amount', value: fmt(totalAmount), bold: true, big: true },
+                gstSummary.gst > 0 ? { label: 'Taxable Value (Excl. GST)', value: `₹${gstSummary.taxable.toFixed(2)}`, color: 'var(--color-dark-muted)' } : null,
+                gstSummary.gst > 0 ? { label: 'CGST (Included)', value: `₹${totalCgst.toFixed(2)}`, color: '#1d4ed8' } : null,
+                gstSummary.gst > 0 ? { label: 'SGST (Included)', value: `₹${totalSgst.toFixed(2)}`, color: '#1d4ed8' } : null,
+                { label: gstSummary.gst > 0 ? 'Total Amount (Incl. GST)' : 'Total Amount', value: fmt(totalAmount), bold: true, big: true },
                 paymentStatus !== 'Paid' ? { label: 'Amount Paid', value: fmt(paymentStatus === 'Pending' ? 0 : amountPaid), color: '#60a5fa' } : null,
                 paymentStatus !== 'Paid' ? { label: 'Amount Due', value: fmt(totalAmount - (paymentStatus === 'Pending' ? 0 : Number(amountPaid || 0))), color: '#f87171' } : null,
               ]

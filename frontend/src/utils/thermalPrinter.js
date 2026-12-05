@@ -217,23 +217,53 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   b.hr('-');
 
   let totalQty = 0;
+  let totalTaxable = 0;
+  let totalGst = 0;
+
   (sale.items || []).forEach((item, idx) => {
     const qty = Number(item.quantity || 0);
     totalQty += qty;
     const rate = Number(item.sellingPrice || 0);
     const total = Number(item.totalRevenue ?? qty * rate);
-    const label = item.dimensionNote
-      ? `${idx + 1}. ${item.productName} (${item.dimensionNote})`
-      : `${idx + 1}. ${item.productName}`;
+    const gstRate = item.gstIncluded ? Number(item.gstRate || 0) : 0;
+
+    if (gstRate > 0) {
+      const taxable = item.taxableAmount !== undefined ? Number(item.taxableAmount) : Number((total / (1 + gstRate / 100)).toFixed(2));
+      const gst = item.gstAmount !== undefined ? Number(item.gstAmount) : Number((total - taxable).toFixed(2));
+      totalTaxable += taxable;
+      totalGst += gst;
+    } else {
+      totalTaxable += total;
+    }
+
+    const parts = [`${idx + 1}. ${item.productName}`];
+    if (item.dimensionNote) parts.push(`(${item.dimensionNote})`);
+    if (gstRate > 0) parts.push(`[${gstRate}% GST]`);
+    const label = parts.join(' ');
     const qtyLabel = item.unit ? `${fmtNum(qty)} ${item.unit}` : fmtNum(qty);
     b.tableRow(label, qtyLabel, fmtNum(rate), fmtNum(total));
   });
 
+  const finalGst = Number((sale.totalGstAmount ?? totalGst).toFixed(2));
+  const finalTaxable = Number((sale.totalTaxableAmount && finalGst > 0 ? sale.totalTaxableAmount : totalTaxable).toFixed(2));
+
   b.hr('-');
   b.row(`Items: ${(sale.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+
+  if (finalGst > 0) {
+    const cgst = Number((finalGst / 2).toFixed(2));
+    const sgst = Number((finalGst - cgst).toFixed(2));
+    b.hr('-');
+    b.bold(true).line('GST BREAKUP (INCLUDED IN RATE)').bold(false);
+    b.row('Taxable Value:', fmtRs(finalTaxable));
+    b.row('CGST (Incl.):', fmtRs(cgst));
+    b.row('SGST (Incl.):', fmtRs(sgst));
+    b.row('Total GST Included:', fmtRs(finalGst));
+  }
+
   b.hr('=');
   b.bold(true).size('tall');
-  b.row('GRAND TOTAL:', fmtRs(sale.totalAmount));
+  b.row(finalGst > 0 ? 'TOTAL (INCL GST):' : 'GRAND TOTAL:', fmtRs(sale.totalAmount));
   b.size('normal').bold(false);
   b.hr('=');
 

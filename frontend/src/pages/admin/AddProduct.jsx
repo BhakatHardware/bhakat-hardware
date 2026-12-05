@@ -7,7 +7,7 @@ import { ArrowLeft, Package, DollarSign } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 import ImageUploadInput from '../../components/common/ImageUploadInput';
-import { PRODUCT_UNITS } from '../../utils/units';
+import { PRODUCT_UNITS, GST_SLABS, calcInclusiveGst } from '../../utils/units';
 
 const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
 
@@ -25,6 +25,8 @@ export default function AddProduct() {
     isIndigenous: false,
     purchasePrice: '',
     sellingPrice: '',
+    gstIncluded: false,
+    gstRate: 18,
     totalStock: '',
     description: '',
     imageUrl: '',
@@ -53,6 +55,8 @@ export default function AddProduct() {
         isIndigenous: Boolean(form.isIndigenous),
         purchasePrice: form.isIndigenous ? 0 : form.purchasePrice ? Number(form.purchasePrice) : 0,
         sellingPrice: form.sellingPrice ? Number(form.sellingPrice) : 0,
+        gstIncluded: Boolean(form.gstIncluded),
+        gstRate: form.gstIncluded ? Number(form.gstRate || 18) : 0,
         totalStock: form.isIndigenous ? 0 : form.totalStock ? Number(form.totalStock) : 0,
       });
       toast.success('Product added to inventory!');
@@ -214,6 +218,74 @@ export default function AddProduct() {
                 )}
               </div>
             )}
+          </div>
+
+          {/* GST Included Tickbox & Slab Selector */}
+          <div style={{
+            marginTop: 18,
+            padding: 14,
+            borderRadius: 10,
+            background: form.gstIncluded ? 'rgba(37, 99, 235, 0.06)' : 'var(--color-surface)',
+            border: form.gstIncluded ? '1.5px solid rgba(37, 99, 235, 0.3)' : '1px solid var(--color-border)',
+          }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.88rem', fontWeight: 700, color: form.gstIncluded ? '#1d4ed8' : 'var(--color-dark)' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.gstIncluded)}
+                  onChange={e => setForm(f => ({
+                    ...f,
+                    gstIncluded: e.target.checked,
+                    gstRate: e.target.checked ? (f.gstRate || 18) : 0,
+                  }))}
+                  style={{ width: 17, height: 17, accentColor: '#2563eb' }}
+                />
+                Price Includes GST
+              </label>
+
+              {form.gstIncluded && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#1e40af' }}>GST Slab:</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {GST_SLABS.map((slab) => (
+                      <button
+                        key={slab}
+                        type="button"
+                        onClick={() => set('gstRate', slab)}
+                        style={{
+                          padding: '5px 12px',
+                          borderRadius: 8,
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          border: Number(form.gstRate) === slab ? '1.5px solid #2563eb' : '1px solid var(--color-border)',
+                          background: Number(form.gstRate) === slab ? '#2563eb' : '#fff',
+                          color: Number(form.gstRate) === slab ? '#fff' : 'var(--color-dark)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {slab}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {form.gstIncluded && (() => {
+              const rate = Number(form.gstRate || 18);
+              const price = Number(form.sellingPrice || 0);
+              const breakup = calcInclusiveGst(price, rate);
+              return (
+                <div style={{ marginTop: 10, fontSize: '0.78rem', color: '#1e3a8a', display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                  <span>GST is already inside ₹{price || 0} (not added extra).</span>
+                  {price > 0 && (
+                    <span style={{ fontWeight: 700 }}>
+                      Base: ₹{breakup.taxable.toFixed(2)} + CGST ({rate / 2}%): ₹{breakup.cgst.toFixed(2)} + SGST ({rate / 2}%): ₹{breakup.sgst.toFixed(2)} = ₹{price.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </motion.div>
 

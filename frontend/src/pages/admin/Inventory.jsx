@@ -243,6 +243,11 @@ export default function Inventory() {
                   <div style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--color-lime-dark)' }}>
                     {fmt(p.sellingPrice)}
                   </div>
+                  {p.gstIncluded && p.gstRate > 0 && (
+                    <div style={{ fontSize: '0.62rem', color: '#2563eb', fontWeight: 700 }}>
+                      Incl. {p.gstRate}% GST
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -375,7 +380,14 @@ export default function Inventory() {
                     <td style={{ color: 'var(--color-ash)', fontSize: '0.85rem' }}>
                       {p.isIndigenous ? '—' : fmt(p.purchasePrice ?? p.avgPurchasePrice)}
                     </td>
-                    <td style={{ fontWeight: 700, color: 'var(--color-lime-dark)' }}>{fmt(p.sellingPrice)}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--color-lime-dark)' }}>
+                      <div>{fmt(p.sellingPrice)}</div>
+                      {p.gstIncluded && p.gstRate > 0 && (
+                        <div style={{ fontSize: '0.68rem', color: '#2563eb', fontWeight: 700 }}>
+                          Incl. {p.gstRate}% GST
+                        </div>
+                      )}
+                    </td>
                     <td>{stockBadge(p)}</td>
                     <td onClick={(e) => e.stopPropagation()} style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

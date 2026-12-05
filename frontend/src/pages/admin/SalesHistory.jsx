@@ -162,6 +162,11 @@ export default function SalesHistory() {
                                     ! Not in Inventory
                                   </span>
                                 )}
+                                {item.gstIncluded && item.gstRate > 0 && (
+                                  <span className="badge badge-blue" style={{ marginLeft: 8, fontSize: '0.65rem' }}>
+                                    Incl. {item.gstRate}% GST
+                                  </span>
+                                )}
                               </span>
                               <span style={{ color: 'var(--color-ash)' }}>
                                 {item.quantity}{item.unit ? ` ${item.unit}` : ''} × {fmt(item.sellingPrice)}
@@ -170,6 +175,14 @@ export default function SalesHistory() {
                               <span style={{ color: 'var(--color-lime-dark)' }}>Profit: {fmt(item.profit)}</span>
                             </div>
                           ))}
+                          {Number(sale.totalGstAmount) > 0 && (
+                            <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed rgba(37,99,235,0.25)', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', fontSize: '0.76rem', color: '#1e40af', fontWeight: 600 }}>
+                              <span>Included GST Summary:</span>
+                              <span>
+                                Taxable ₹{Number(sale.totalTaxableAmount || 0).toLocaleString('en-IN')} · CGST ₹{(Number(sale.totalGstAmount) / 2).toFixed(2)} · SGST ₹{(Number(sale.totalGstAmount) - Number((Number(sale.totalGstAmount) / 2).toFixed(2))).toFixed(2)}
+                              </span>
+                            </div>
+                          )}
                           {sale.amountDue > 0 && <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4, fontSize: '0.8rem', color: '#f87171' }}>Due: {fmt(sale.amountDue)}</div>}
                           {sale.note && <div style={{ marginTop: 8, fontSize: '0.8rem', color: 'var(--color-ash)' }}>Note: {sale.note}</div>}
                         </div>

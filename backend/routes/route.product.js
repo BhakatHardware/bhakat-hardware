@@ -53,6 +53,7 @@ router.post('/', authMiddleware, async (req, res) => {
     const {
       name, category, subCategory, size, unit, location, isIndigenous,
       purchasePrice, sellingPrice, totalStock,
+      gstIncluded, gstRate,
       description, imageUrl,
       // also handle legacy parameter names if passed
       quantityBought,
@@ -83,6 +84,11 @@ router.post('/', authMiddleware, async (req, res) => {
       ? Number(sellingPrice)
       : 0;
 
+    const hasGst = Boolean(gstIncluded);
+    const slabRate = hasGst && gstRate !== undefined && gstRate !== '' && !isNaN(Number(gstRate))
+      ? Math.max(0, Number(gstRate))
+      : 0;
+
     const product = new Product({
       name: name.trim(),
       category: (category && category.trim()) || 'General Hardware',
@@ -93,6 +99,8 @@ router.post('/', authMiddleware, async (req, res) => {
       isIndigenous: indigenous,
       purchasePrice: costPrice,
       sellingPrice: sellPrice,
+      gstIncluded: hasGst,
+      gstRate: hasGst ? slabRate : 0,
       totalStock: isNaN(stockQty) ? 0 : Math.max(0, stockQty),
       description: description?.trim() || '',
       imageUrl: imageUrl || '',
@@ -111,6 +119,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     const {
       name, category, subCategory, size, unit, location, isIndigenous,
       purchasePrice, sellingPrice, totalStock,
+      gstIncluded, gstRate,
       description, imageUrl
     } = req.body;
     const product = await Product.findById(req.params.id);
@@ -138,6 +147,12 @@ router.put('/:id', authMiddleware, async (req, res) => {
       if (totalStock !== undefined) product.totalStock = totalStock === '' ? 0 : Number(totalStock) || 0;
     }
     if (sellingPrice !== undefined) product.sellingPrice = sellingPrice === '' ? 0 : Number(sellingPrice) || 0;
+    if (gstIncluded !== undefined) product.gstIncluded = Boolean(gstIncluded);
+    if (!product.gstIncluded) {
+      product.gstRate = 0;
+    } else if (gstRate !== undefined) {
+      product.gstRate = gstRate === '' ? 0 : Math.max(0, Number(gstRate) || 0);
+    }
     if (description !== undefined) product.description = description;
     if (imageUrl !== undefined) product.imageUrl = imageUrl;
 

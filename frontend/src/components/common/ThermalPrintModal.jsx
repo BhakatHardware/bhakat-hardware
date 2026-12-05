@@ -298,6 +298,24 @@ export function ThermalPrintModal({
 
     // Default: 'sale'
     const totalQty = (data.items || []).reduce((s, it) => s + Number(it.quantity || 0), 0);
+    const computedGst = (data.items || []).reduce(
+      (acc, it) => {
+        const rev = Number(it.totalRevenue ?? Number(it.quantity || 0) * Number(it.sellingPrice || 0));
+        const rate = it.gstIncluded ? Number(it.gstRate || 0) : 0;
+        if (rate > 0) {
+          const taxable = it.taxableAmount !== undefined ? Number(it.taxableAmount) : Number((rev / (1 + rate / 100)).toFixed(2));
+          const gst = it.gstAmount !== undefined ? Number(it.gstAmount) : Number((rev - taxable).toFixed(2));
+          return { taxable: acc.taxable + taxable, gst: acc.gst + gst };
+        }
+        return { taxable: acc.taxable + rev, gst: acc.gst };
+      },
+      { taxable: 0, gst: 0 }
+    );
+    const finalGst = Number((data.totalGstAmount ?? computedGst.gst).toFixed(2));
+    const finalTaxable = Number((data.totalTaxableAmount && finalGst > 0 ? data.totalTaxableAmount : computedGst.taxable).toFixed(2));
+    const cgst = Number((finalGst / 2).toFixed(2));
+    const sgst = Number((finalGst - cgst).toFixed(2));
+
     return (
       <>
         <div className="center bold" style={{ letterSpacing: '0.5px', marginBottom: 4 }}>RETAIL BILL / CASH MEMO</div>
@@ -324,6 +342,9 @@ export function ThermalPrintModal({
                   {item.dimensionNote && (
                     <div className="small" style={{ fontWeight: 400 }}>[{item.dimensionNote}]</div>
                   )}
+                  {item.gstIncluded && Number(item.gstRate) > 0 && (
+                    <div className="small" style={{ fontWeight: 400 }}>({item.gstRate}% GST Incl.)</div>
+                  )}
                 </td>
                 <td className="num">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</td>
                 <td className="num">{Number(item.sellingPrice || 0).toLocaleString('en-IN')}</td>
@@ -337,9 +358,19 @@ export function ThermalPrintModal({
           <span>Items: {(data.items || []).length}</span>
           <span>Total Qty: {totalQty}</span>
         </div>
+        {finalGst > 0 && (
+          <>
+            <div className="hr-dashed" />
+            <div className="bold small">GST BREAKUP (INCLUDED IN RATE)</div>
+            <div className="flex-row small"><span>Taxable Value:</span><span>{fmt(finalTaxable)}</span></div>
+            <div className="flex-row small"><span>CGST (Incl.):</span><span>{fmt(cgst)}</span></div>
+            <div className="flex-row small"><span>SGST (Incl.):</span><span>{fmt(sgst)}</span></div>
+            <div className="flex-row small bold"><span>Total GST Included:</span><span>{fmt(finalGst)}</span></div>
+          </>
+        )}
         <div className="hr-solid" />
         <div className="flex-row grand-total">
-          <span>GRAND TOTAL:</span>
+          <span>{finalGst > 0 ? 'TOTAL (INCL GST):' : 'GRAND TOTAL:'}</span>
           <span>{fmt(data.totalAmount)}</span>
         </div>
         <div className="hr-solid" />

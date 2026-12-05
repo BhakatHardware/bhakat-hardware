@@ -13,7 +13,9 @@ const productSchema = new mongoose.Schema({
   location: { type: String, default: '', trim: true }, // optional shelf/rack/godown location
   isIndigenous: { type: Boolean, default: false }, // self-manufactured: no stock/purchase tracking, sold by rate & qty
   purchasePrice: { type: Number, default: 0 },   // purchase/cost price per unit (can change anytime)
-  sellingPrice: { type: Number, default: 0 },    // selling price per unit
+  sellingPrice: { type: Number, default: 0 },    // selling price per unit (GST-inclusive when gstIncluded is true)
+  gstIncluded: { type: Boolean, default: false }, // whether sellingPrice already includes GST
+  gstRate: { type: Number, default: 0 },         // GST slab percentage (e.g. 5, 12, 18, 28)
   totalStock: { type: Number, default: 0 },      // stock quantity in hand
   avgPurchasePrice: { type: Number, default: 0 }, // synced with purchasePrice for backward compatibility
   description: { type: String, default: '' },

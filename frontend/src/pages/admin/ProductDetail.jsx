@@ -7,7 +7,7 @@ import { ArrowLeft, Plus, Edit2, Save, X, Package, TrendingUp, MapPin } from 'lu
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 import ImageUploadInput from '../../components/common/ImageUploadInput';
-import { PRODUCT_UNITS } from '../../utils/units';
+import { PRODUCT_UNITS, GST_SLABS, calcInclusiveGst } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
@@ -45,6 +45,8 @@ export default function ProductDetail() {
         isIndigenous: Boolean(res.data.isIndigenous),
         purchasePrice: res.data.purchasePrice ?? res.data.avgPurchasePrice ?? 0,
         sellingPrice: res.data.sellingPrice ?? 0,
+        gstIncluded: Boolean(res.data.gstIncluded),
+        gstRate: res.data.gstRate || 18,
         totalStock: res.data.totalStock ?? 0,
         description: res.data.description,
         imageUrl: res.data.imageUrl || '',
@@ -150,18 +152,33 @@ export default function ProductDetail() {
           ? [
               { label: 'Stock Mode', value: 'No Limit', color: '#6d28d9' },
               { label: 'Unit', value: product.unit || 'kg', color: 'var(--color-ash)' },
-              { label: `Selling Rate / ${product.unit || 'kg'}`, value: fmt(currentSellingPrice), color: 'var(--color-lime-dark)' },
+              {
+                label: `Selling Rate / ${product.unit || 'kg'}`,
+                value: fmt(currentSellingPrice),
+                color: 'var(--color-lime-dark)',
+                sub: product.gstIncluded && product.gstRate > 0
+                  ? `Incl. ${product.gstRate}% GST (Base ₹${calcInclusiveGst(currentSellingPrice, product.gstRate).taxable.toFixed(2)})`
+                  : null,
+              },
             ]
           : [
               { label: 'Total Stock', value: `${product.totalStock} ${product.unit}`, color: product.totalStock === 0 ? '#f87171' : product.totalStock <= 5 ? '#fbbf24' : '#4ade80' },
               { label: 'Purchase Price', value: fmt(currentPurchasePrice), color: 'var(--color-ash)' },
-              { label: 'Selling Price', value: fmt(currentSellingPrice), color: 'var(--color-lime-dark)' },
+              {
+                label: 'Selling Price',
+                value: fmt(currentSellingPrice),
+                color: 'var(--color-lime-dark)',
+                sub: product.gstIncluded && product.gstRate > 0
+                  ? `Incl. ${product.gstRate}% GST (Base ₹${calcInclusiveGst(currentSellingPrice, product.gstRate).taxable.toFixed(2)})`
+                  : null,
+              },
               { label: 'Margin', value: `${fmt(marginAmt)} (${marginPct}%)`, color: marginAmt >= 0 ? '#4ade80' : '#f87171' },
             ]
         ).map(s => (
           <div key={s.label} className="glass-card" style={{ padding: '16px 20px', textAlign: 'center' }}>
             <div style={{ fontSize: '1.25rem', fontWeight: 800, color: s.color }}>{s.value}</div>
             <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginTop: 4 }}>{s.label}</div>
+            {s.sub && <div style={{ fontSize: '0.7rem', color: '#2563eb', fontWeight: 700, marginTop: 3 }}>{s.sub}</div>}
           </div>
         ))}
       </div>
@@ -225,6 +242,64 @@ export default function ProductDetail() {
                 <input className="input-field" type="number" min="0" value={editForm.totalStock} onChange={e => setEditForm(f => ({ ...f, totalStock: e.target.value }))} />
               </div>
             )}
+            <div style={{
+              gridColumn: '1/-1',
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: editForm.gstIncluded ? 'rgba(37, 99, 235, 0.06)' : 'var(--color-surface)',
+              border: editForm.gstIncluded ? '1.5px solid rgba(37, 99, 235, 0.3)' : '1px solid var(--color-border)',
+            }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.84rem', fontWeight: 700, color: editForm.gstIncluded ? '#1d4ed8' : 'var(--color-dark)' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editForm.gstIncluded)}
+                    onChange={e => setEditForm(f => ({
+                      ...f,
+                      gstIncluded: e.target.checked,
+                      gstRate: e.target.checked ? (f.gstRate || 18) : 0,
+                    }))}
+                    style={{ width: 16, height: 16, accentColor: '#2563eb' }}
+                  />
+                  Selling Price Includes GST
+                </label>
+
+                {editForm.gstIncluded && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: '0.76rem', fontWeight: 600, color: '#1e40af' }}>GST Slab:</span>
+                    {GST_SLABS.map((slab) => (
+                      <button
+                        key={slab}
+                        type="button"
+                        onClick={() => setEditForm(f => ({ ...f, gstRate: slab }))}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 7,
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          border: Number(editForm.gstRate) === slab ? '1.5px solid #2563eb' : '1px solid var(--color-border)',
+                          background: Number(editForm.gstRate) === slab ? '#2563eb' : '#fff',
+                          color: Number(editForm.gstRate) === slab ? '#fff' : 'var(--color-dark)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {slab}%
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {editForm.gstIncluded && Number(editForm.sellingPrice) > 0 && (() => {
+                const rate = Number(editForm.gstRate || 18);
+                const price = Number(editForm.sellingPrice || 0);
+                const b = calcInclusiveGst(price, rate);
+                return (
+                  <div style={{ marginTop: 8, fontSize: '0.75rem', color: '#1e3a8a', fontWeight: 600 }}>
+                    Base: ₹{b.taxable.toFixed(2)} + CGST ({rate / 2}%): ₹{b.cgst.toFixed(2)} + SGST ({rate / 2}%): ₹{b.sgst.toFixed(2)} = ₹{price.toFixed(2)} (Incl.)
+                  </div>
+                );
+              })()}
+            </div>
             <div style={{ gridColumn: '1/-1' }}>
               <label className="input-label">Description</label>
               <textarea className="input-field" rows={2} value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} style={{ resize: 'vertical' }} />
