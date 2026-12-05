@@ -7,9 +7,9 @@ import { ArrowLeft, Package, DollarSign } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 import ImageUploadInput from '../../components/common/ImageUploadInput';
+import { PRODUCT_UNITS } from '../../utils/units';
 
 const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
-const UNITS = ['pcs', 'kg', 'meter', 'bag', 'bundle', 'liter', 'sqft', 'ton', 'set', 'pair', 'roll', 'box', 'sheet'];
 
 export default function AddProduct() {
   const { openImage } = useImageModal();
@@ -129,15 +129,22 @@ export default function AddProduct() {
             </div>
 
             <div>
-              <label className="input-label">Size / Spec</label>
-              <input className="input-field" placeholder="e.g., 3/4 inch, 2mm, 10mm" value={form.size} onChange={e => set('size', e.target.value)} />
+              <label className="input-label">Quantity Sold In (Unit) *</label>
+              <select className="input-field" value={form.unit} onChange={e => set('unit', e.target.value)} required>
+                {PRODUCT_UNITS.map(u => <option key={u.value} value={u.value} style={{ background: '#ffffff' }}>{u.label}</option>)}
+              </select>
+              {(form.unit === 'sqft' || form.unit === 'cft') && (
+                <div style={{ fontSize: '0.72rem', color: 'var(--color-lime-dark)', marginTop: 4, fontWeight: 600 }}>
+                  {form.unit === 'sqft'
+                    ? 'Tip: On Sale screen, enter Length × Width (e.g. 4ft × 3ft) to auto-multiply by this rate!'
+                    : 'Tip: On Sale screen, enter Length × Width × Height (or direct CFT) to auto-calculate!'}
+                </div>
+              )}
             </div>
 
             <div>
-              <label className="input-label">Unit *</label>
-              <select className="input-field" value={form.unit} onChange={e => set('unit', e.target.value)} required>
-                {UNITS.map(u => <option key={u} value={u} style={{ background: '#ffffff' }}>{u}</option>)}
-              </select>
+              <label className="input-label">Size / Measurement (Optional)</label>
+              <input className="input-field" placeholder="e.g., 4ft width, 3/4 inch, 10mm (leave blank if none)" value={form.size} onChange={e => set('size', e.target.value)} />
             </div>
 
             <div>

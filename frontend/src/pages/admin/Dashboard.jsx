@@ -7,10 +7,10 @@ import {
   Package, TrendingUp, IndianRupee, AlertTriangle,
   ShoppingCart, BarChart3, ArrowRight, AlertCircle, X, PlusCircle, Check
 } from 'lucide-react';
+import { PRODUCT_UNITS } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
-const UNITS = ['pcs', 'kg', 'meter', 'bag', 'bundle', 'liter', 'sqft', 'ton', 'set', 'pair', 'roll', 'box', 'sheet'];
 
 const StatCard = ({ icon: Icon, label, value, sub, color, delay }) => (
   <motion.div className="glass-card stat-card"
@@ -375,7 +375,7 @@ export default function Dashboard() {
                     value={recordForm.unit}
                     onChange={(e) => setRecordForm({ ...recordForm, unit: e.target.value })}
                   >
-                    {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                    {PRODUCT_UNITS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
                   </select>
                 </div>
                 <div>

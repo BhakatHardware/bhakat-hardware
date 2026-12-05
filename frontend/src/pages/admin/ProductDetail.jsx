@@ -7,9 +7,9 @@ import { ArrowLeft, Plus, Edit2, Save, X, Package, TrendingUp, MapPin } from 'lu
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 import ImageUploadInput from '../../components/common/ImageUploadInput';
+import { PRODUCT_UNITS } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
-const UNITS = ['pcs', 'kg', 'meter', 'bag', 'bundle', 'liter', 'sqft', 'ton', 'set', 'pair', 'roll', 'box', 'sheet'];
 const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
 
 export default function ProductDetail() {
@@ -196,14 +196,14 @@ export default function ProductDetail() {
               <input className="input-field" value={editForm.subCategory} onChange={e => setEditForm(f => ({ ...f, subCategory: e.target.value }))} />
             </div>
             <div>
-              <label className="input-label">Size</label>
-              <input className="input-field" value={editForm.size} onChange={e => setEditForm(f => ({ ...f, size: e.target.value }))} />
+              <label className="input-label">Quantity Sold In (Unit) *</label>
+              <select className="input-field" value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} required>
+                {PRODUCT_UNITS.map(u => <option key={u.value} value={u.value} style={{ background: '#ffffff' }}>{u.label}</option>)}
+              </select>
             </div>
             <div>
-              <label className="input-label">Unit *</label>
-              <select className="input-field" value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} required>
-                {UNITS.map(u => <option key={u} value={u} style={{ background: '#ffffff' }}>{u}</option>)}
-              </select>
+              <label className="input-label">Size / Measurement (Optional)</label>
+              <input className="input-field" placeholder="e.g., 4ft width, 3/4 inch, 10mm" value={editForm.size} onChange={e => setEditForm(f => ({ ...f, size: e.target.value }))} />
             </div>
             <div>
               <label className="input-label">Location (Optional)</label>

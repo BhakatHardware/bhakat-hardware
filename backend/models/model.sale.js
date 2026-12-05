@@ -6,6 +6,7 @@ const saleItemSchema = new mongoose.Schema({
   productName: { type: String, required: true },
   productSku: { type: String, default: '' },
   unit: { type: String, default: 'pcs' },
+  dimensionNote: { type: String, default: '' }, // e.g., "4ft x 3ft (1 pc)" or "10x6x2.5 ft"
   quantity: { type: Number, required: true },
   sellingPrice: { type: Number, required: true },  // price at time of sale
   purchasePrice: { type: Number, default: 0 },    // cost per unit at time of sale

@@ -319,8 +319,13 @@ export function ThermalPrintModal({
           <tbody>
             {(data.items || []).map((item, idx) => (
               <tr key={idx}>
-                <td className="item-name">{idx + 1}. {item.productName}</td>
-                <td className="num">{item.quantity}</td>
+                <td className="item-name">
+                  {idx + 1}. {item.productName}
+                  {item.dimensionNote && (
+                    <div className="small" style={{ fontWeight: 400 }}>[{item.dimensionNote}]</div>
+                  )}
+                </td>
+                <td className="num">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</td>
                 <td className="num">{Number(item.sellingPrice || 0).toLocaleString('en-IN')}</td>
                 <td className="num bold">{Number(item.totalRevenue ?? item.quantity * item.sellingPrice).toLocaleString('en-IN')}</td>
               </tr>

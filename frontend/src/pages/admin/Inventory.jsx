@@ -189,6 +189,11 @@ export default function Inventory() {
                     <span className="badge badge-blue" style={{ fontSize: '0.65rem', padding: '2px 7px' }}>
                       {p.category}
                     </span>
+                    {p.size && p.size.trim() !== '1' && (
+                      <span className="badge badge-gray" style={{ fontSize: '0.65rem', padding: '2px 7px' }}>
+                        {p.size}
+                      </span>
+                    )}
                     {p.sku && (
                       <span style={{ fontFamily: 'monospace', fontSize: '0.7rem', color: 'var(--color-ash)' }}>
                         {p.sku}
@@ -272,7 +277,7 @@ export default function Inventory() {
                 <th>Product</th>
                 <th>SKU</th>
                 <th>Category</th>
-                <th>Size/Unit</th>
+                <th>Unit & Size</th>
                 <th>Stock</th>
                 <th>Purchase Price</th>
                 <th>Selling Price</th>
@@ -356,7 +361,14 @@ export default function Inventory() {
                     </td>
                     <td><span style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--color-ash)' }}>{p.sku}</span></td>
                     <td><span className="badge badge-blue" style={{ fontSize: '0.65rem' }}>{p.category}</span></td>
-                    <td style={{ color: 'var(--color-ash)', fontSize: '0.8rem' }}>{p.size ? `${p.size} / ` : ''}{p.unit}</td>
+                    <td>
+                      <span className="badge badge-gray" style={{ fontSize: '0.72rem', fontWeight: 700 }}>{p.unit}</span>
+                      {p.size && p.size.trim() !== '1' && (
+                        <span style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginLeft: 6 }}>
+                          {p.size}
+                        </span>
+                      )}
+                    </td>
                     <td style={{ fontWeight: 700, color: p.isIndigenous ? '#6d28d9' : undefined }}>
                       {p.isIndigenous ? 'No Limit' : p.totalStock}
                     </td>

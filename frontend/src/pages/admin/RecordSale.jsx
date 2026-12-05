@@ -3,11 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Search, Plus, Trash2, ShoppingCart, Printer, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, Plus, Trash2, ShoppingCart, Printer, CheckCircle2, AlertCircle, Ruler } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
+import { PRODUCT_UNITS } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
-const UNITS = ['pcs', 'kg', 'meter', 'bag', 'bundle', 'liter', 'sqft', 'ton', 'set', 'pair', 'roll', 'box', 'sheet'];
 
 export default function RecordSale() {
   const navigate = useNavigate();
@@ -62,13 +62,19 @@ export default function RecordSale() {
             : i
         );
       }
+      const itemUnit = product.unit || (product.isIndigenous ? 'kg' : 'pcs');
+      const autoCalc = itemUnit === 'sqft' || itemUnit === 'cft';
+      const widthMatch = String(product.size || '').match(/(\d+(?:\.\d+)?)\s*ft/i);
+      const prefillW = itemUnit === 'sqft' && widthMatch ? widthMatch[1] : '';
+
       return [
         ...prev,
         {
           productId: product._id,
           productName: product.name,
           productSku: product.sku,
-          unit: product.unit || (product.isIndigenous ? 'kg' : 'pcs'),
+          unit: itemUnit,
+          size: product.size || '',
           sellingPrice: product.sellingPrice ?? 0,
           originalSellingPrice: product.sellingPrice ?? 0,
           updatePricePermanently: false,
@@ -76,6 +82,12 @@ export default function RecordSale() {
           maxStock: product.isIndigenous ? null : product.totalStock,
           isIndigenous: Boolean(product.isIndigenous),
           isUnlisted: false,
+          showCalc: autoCalc,
+          dimL: '',
+          dimW: prefillW,
+          dimH: '',
+          dimPcs: '1',
+          dimensionNote: '',
         },
       ];
     });
@@ -97,6 +109,12 @@ export default function RecordSale() {
         quantity: 1,
         maxStock: null,
         isUnlisted: true,
+        showCalc: false,
+        dimL: '',
+        dimW: '',
+        dimH: '',
+        dimPcs: '1',
+        dimensionNote: '',
       },
     ]);
     setSearchQ('');
@@ -105,6 +123,46 @@ export default function RecordSale() {
 
   const updateItem = (idx, key, val) =>
     setItems((prev) => prev.map((item, i) => (i === idx ? { ...item, [key]: val } : item)));
+
+  // Recalculate quantity & dimension note whenever L / W / H / Pcs changes
+  const updateDimension = (idx, field, val) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const next = { ...item, [field]: val };
+        const L = Number(next.dimL || 0);
+        const W = Number(next.dimW || 0);
+        const H = Number(next.dimH || 0);
+        const P = Math.max(1, Number(next.dimPcs || 1));
+
+        let computedQty = null;
+        let dimNote = '';
+
+        if (next.unit === 'sqft') {
+          if (L > 0 && W > 0) {
+            computedQty = Number((L * W * P).toFixed(2));
+            dimNote = P > 1 ? `${P} pcs × ${L}×${W} ft` : `${L}×${W} ft`;
+          }
+        } else if (next.unit === 'cft') {
+          if (L > 0 && W > 0 && H > 0) {
+            computedQty = Number((L * W * H * P).toFixed(2));
+            dimNote = P > 1 ? `${P} × ${L}×${W}×${H} ft` : `${L}×${W}×${H} ft`;
+          }
+        } else if (L > 0) {
+          computedQty = Number((L * P).toFixed(2));
+          dimNote = P > 1 ? `${P} pcs × ${L} ${next.unit}` : `${L} ${next.unit}`;
+        }
+
+        if (computedQty !== null) {
+          next.quantity = next.maxStock ? Math.min(computedQty, next.maxStock) : computedQty;
+          next.dimensionNote = dimNote;
+        } else {
+          next.dimensionNote = '';
+        }
+        return next;
+      })
+    );
+  };
 
   const removeItem = (idx) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
@@ -135,6 +193,7 @@ export default function RecordSale() {
           productId: i.productId || undefined,
           productName: i.productName,
           unit: i.unit,
+          dimensionNote: i.dimensionNote || '',
           sellingPrice: Number(i.sellingPrice || 0),
           quantity: Number(i.quantity),
           updatePricePermanently: Boolean(i.updatePricePermanently),
@@ -362,9 +421,20 @@ export default function RecordSale() {
                         </>
                       )}
                     </div>
-                    <button type="button" onClick={() => removeItem(idx)} className="btn-ghost" style={{ padding: 4, color: '#f87171' }}>
-                      <Trash2 size={14} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => updateItem(idx, 'showCalc', !item.showCalc)}
+                        className={item.showCalc ? 'btn-primary' : 'btn-outline'}
+                        style={{ padding: '4px 9px', fontSize: '0.7rem', gap: 4, borderRadius: 6 }}
+                        title="Calculate by Length × Width / Size"
+                      >
+                        <Ruler size={12} /> {item.unit === 'cft' ? 'L×W×H' : 'L×W Calc'}
+                      </button>
+                      <button type="button" onClick={() => removeItem(idx)} className="btn-ghost" style={{ padding: 4, color: '#f87171' }}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
 
                   {item.isUnlisted && (
@@ -384,12 +454,105 @@ export default function RecordSale() {
                         <select
                           className="input-field"
                           value={item.unit}
-                          onChange={(e) => updateItem(idx, 'unit', e.target.value)}
+                          onChange={(e) => {
+                            const newUnit = e.target.value;
+                            updateItem(idx, 'unit', newUnit);
+                            if (newUnit === 'sqft' || newUnit === 'cft') {
+                              updateItem(idx, 'showCalc', true);
+                            }
+                          }}
                         >
-                          {UNITS.map((u) => (
-                            <option key={u} value={u}>{u}</option>
+                          {PRODUCT_UNITS.map((u) => (
+                            <option key={u.value} value={u.value}>{u.label}</option>
                           ))}
                         </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Dimension / Area / Volume Calculator (e.g. 4ft x 3ft Net or Sand CFT) */}
+                  {item.showCalc && (
+                    <div
+                      style={{
+                        marginBottom: 12,
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        background: 'rgba(37, 99, 235, 0.05)',
+                        border: '1px solid rgba(37, 99, 235, 0.2)',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#1d4ed8', marginBottom: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <span>
+                          {item.unit === 'sqft'
+                            ? 'Area Calculator (Length × Width = Sq.Ft)'
+                            : item.unit === 'cft'
+                            ? 'Volume Calculator (L × W × H = CFT)'
+                            : `Size Calculator (Length / Size × Pieces = Total ${item.unit})`}
+                        </span>
+                        {item.dimensionNote && (
+                          <span style={{ color: '#16a34a' }}>
+                            {item.dimensionNote} = {item.quantity} {item.unit}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: 8 }}>
+                        <div>
+                          <label className="input-label" style={{ fontSize: '0.72rem' }}>
+                            Length {item.unit === 'sqft' || item.unit === 'cft' ? '(ft)' : `(${item.unit})`}
+                          </label>
+                          <input
+                            className="input-field"
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="e.g. 4"
+                            value={item.dimL}
+                            onChange={(e) => updateDimension(idx, 'dimL', e.target.value)}
+                          />
+                        </div>
+
+                        {(item.unit === 'sqft' || item.unit === 'cft') && (
+                          <div>
+                            <label className="input-label" style={{ fontSize: '0.72rem' }}>Width (ft)</label>
+                            <input
+                              className="input-field"
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder="e.g. 3"
+                              value={item.dimW}
+                              onChange={(e) => updateDimension(idx, 'dimW', e.target.value)}
+                            />
+                          </div>
+                        )}
+
+                        {item.unit === 'cft' && (
+                          <div>
+                            <label className="input-label" style={{ fontSize: '0.72rem' }}>Height (ft)</label>
+                            <input
+                              className="input-field"
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder="e.g. 2.5"
+                              value={item.dimH}
+                              onChange={(e) => updateDimension(idx, 'dimH', e.target.value)}
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="input-label" style={{ fontSize: '0.72rem' }}>Pieces / Nos</label>
+                          <input
+                            className="input-field"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={item.dimPcs}
+                            onChange={(e) => updateDimension(idx, 'dimPcs', e.target.value)}
+                          />
+                        </div>
                       </div>
                     </div>
                   )}

@@ -222,7 +222,11 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
     totalQty += qty;
     const rate = Number(item.sellingPrice || 0);
     const total = Number(item.totalRevenue ?? qty * rate);
-    b.tableRow(`${idx + 1}. ${item.productName}`, String(qty), fmtNum(rate), fmtNum(total));
+    const label = item.dimensionNote
+      ? `${idx + 1}. ${item.productName} (${item.dimensionNote})`
+      : `${idx + 1}. ${item.productName}`;
+    const qtyLabel = item.unit ? `${fmtNum(qty)} ${item.unit}` : fmtNum(qty);
+    b.tableRow(label, qtyLabel, fmtNum(rate), fmtNum(total));
   });
 
   b.hr('-');

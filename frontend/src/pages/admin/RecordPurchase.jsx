@@ -5,10 +5,10 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Search, Plus, Trash2, Truck, X, Printer, CheckCircle2 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
+import { PRODUCT_UNITS } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const CATEGORIES = ['General Hardware', 'Plumbing', 'Electrical', 'Paint & Related', 'Construction Materials', 'Tools'];
-const UNITS = ['pcs', 'kg', 'meter', 'bag', 'bundle', 'liter', 'sqft', 'ton', 'set', 'pair', 'roll', 'box', 'sheet'];
 
 export default function RecordPurchase() {
   const navigate = useNavigate();
@@ -469,7 +469,7 @@ export default function RecordPurchase() {
                 <div>
                   <label className="input-label">Unit *</label>
                   <select className="input-field" value={quickProd.unit} onChange={(e) => setQuickProd({ ...quickProd, unit: e.target.value })}>
-                    {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                    {PRODUCT_UNITS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
                   </select>
                 </div>
                 <div>

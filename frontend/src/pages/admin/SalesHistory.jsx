@@ -152,13 +152,20 @@ export default function SalesHistory() {
                             <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid rgba(0,0,0,0.04)', fontSize: '0.8rem' }}>
                               <span style={{ color: 'var(--color-dark)' }}>
                                 {item.productName}
+                                {item.dimensionNote && (
+                                  <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600, marginLeft: 6 }}>
+                                    ({item.dimensionNote})
+                                  </span>
+                                )}
                                 {item.isUnlisted && !item.isRecordedInInventory && (
                                   <span className="badge badge-gold" style={{ marginLeft: 8, fontSize: '0.65rem' }}>
                                     ! Not in Inventory
                                   </span>
                                 )}
                               </span>
-                              <span style={{ color: 'var(--color-ash)' }}>{item.quantity} × {fmt(item.sellingPrice)}</span>
+                              <span style={{ color: 'var(--color-ash)' }}>
+                                {item.quantity}{item.unit ? ` ${item.unit}` : ''} × {fmt(item.sellingPrice)}
+                              </span>
                               <span style={{ color: '#4ade80', fontWeight: 600 }}>{fmt(item.totalRevenue)}</span>
                               <span style={{ color: 'var(--color-lime-dark)' }}>Profit: {fmt(item.profit)}</span>
                             </div>

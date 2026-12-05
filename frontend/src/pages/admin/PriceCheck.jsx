@@ -292,7 +292,7 @@ export default function PriceCheck() {
                         >
                           {p.name}
                         </h2>
-                        {p.size && (
+                        {p.size && p.size.trim() !== '1' && (
                           <span
                             style={{
                               fontSize: '0.75rem',
@@ -323,7 +323,7 @@ export default function PriceCheck() {
                       {/* Selling Price */}
                       <div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                          Selling Price
+                          Rate / {p.unit || 'pcs'}
                         </div>
                         <div
                           style={{
