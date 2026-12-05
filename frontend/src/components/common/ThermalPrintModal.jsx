@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
-  Usb, Settings, X, CheckCircle2, Info, Sparkles, Save, Scissors, RefreshCw, Printer
+  Usb, Settings, X, CheckCircle2, Info, Sparkles, Save, Scissors, RefreshCw, Printer, Globe
 } from 'lucide-react';
 import {
   getPrinterSettings,
@@ -15,6 +15,7 @@ import {
   buildTestEscPosBytes,
   fetchUsbPrinters,
   printDirectUsb,
+  printThermalReceiptIframe,
 } from '../../utils/thermalPrinter';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -39,14 +40,28 @@ export function ThermalPrintModal({
   const [printing, setPrinting] = useState(false);
   const [usbPrinters, setUsbPrinters] = useState([]);
   const [loadingPrinters, setLoadingPrinters] = useState(false);
+  const [printerEnv, setPrinterEnv] = useState({
+    platform: null,
+    viaLocalBridge: false,
+    bridgeUrl: '',
+    cloudNoSpooler: false,
+  });
+  const receiptRef = useRef(null);
 
-  const loadUsbPrinters = async () => {
+  const loadUsbPrinters = async (bridgeOverride) => {
     setLoadingPrinters(true);
     try {
-      const list = await fetchUsbPrinters();
-      setUsbPrinters(list);
+      const res = await fetchUsbPrinters(bridgeOverride ?? settings.localBridgeUrl);
+      setUsbPrinters(res.printers || []);
+      setPrinterEnv({
+        platform: res.platform || null,
+        viaLocalBridge: Boolean(res.viaLocalBridge),
+        bridgeUrl: res.bridgeUrl || '',
+        cloudNoSpooler: Boolean(res.cloudNoSpooler),
+      });
     } catch {
       setUsbPrinters([]);
+      setPrinterEnv({ platform: null, viaLocalBridge: false, bridgeUrl: '', cloudNoSpooler: false });
     } finally {
       setLoadingPrinters(false);
     }
@@ -54,8 +69,9 @@ export function ThermalPrintModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSettings(getPrinterSettings());
-    loadUsbPrinters();
+    const loaded = getPrinterSettings();
+    setSettings(loaded);
+    loadUsbPrinters(loaded.localBridgeUrl);
     const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
@@ -75,13 +91,18 @@ export function ThermalPrintModal({
   };
 
   const handleDirectUsbPrint = async (isTest = false) => {
+    if (!isTest && printerEnv.cloudNoSpooler && settings.usbMode !== 'webusb') {
+      handleBrowserThermalPrint();
+      return;
+    }
+
     setPrinting(true);
     const toastId = toast.loading(
       isTest ? 'Printing test slip directly to USB...' : 'Printing bill directly to USB printer...'
     );
     try {
       const bytes = getEscPosBytes(isTest);
-      const res = await printDirectUsb(bytes, settings);
+      const res = await printDirectUsb(bytes, settings, printerEnv);
       toast.success(
         res?.printerName
           ? `Printed to ${res.printerName} (USB)!`
@@ -91,8 +112,36 @@ export function ThermalPrintModal({
         { id: toastId }
       );
     } catch (err) {
-      const msg = err.response?.data?.message || err.message || 'USB print failed.';
-      toast.error(msg, { id: toastId, duration: 5500 });
+      if (err.code === 'CLOUD_NO_USB_SPOOLER') {
+        toast.dismiss(toastId);
+        if (!isTest) handleBrowserThermalPrint();
+        else toast.error('USB test requires localhost / local bridge or WebUSB.');
+      } else {
+        const msg = err.response?.data?.message || err.message || 'USB print failed.';
+        toast.error(msg, { id: toastId, duration: 5500 });
+      }
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  const handleBrowserThermalPrint = () => {
+    if (!receiptRef.current) return;
+    printThermalReceiptIframe(receiptRef.current, settings);
+  };
+
+  const handleWebUsbPrint = async () => {
+    setPrinting(true);
+    const toastId = toast.loading('Connecting via Chrome WebUSB...');
+    try {
+      const bytes = getEscPosBytes(false);
+      await printDirectUsb(bytes, { ...settings, usbMode: 'webusb' }, printerEnv);
+      toast.success('Printed directly via WebUSB!', { id: toastId });
+    } catch (err) {
+      toast.error(err.message || 'WebUSB print failed (use Thermal Browser Print if Windows printer driver is active).', {
+        id: toastId,
+        duration: 5000,
+      });
     } finally {
       setPrinting(false);
     }
@@ -467,8 +516,14 @@ export function ThermalPrintModal({
                   <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: 'var(--color-dark)' }}>
                     {modalHeading}
                   </h2>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>ATPOS HL-300 • {settings.paperWidth} Direct USB ESC/POS</span>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span>ATPOS HL-300 • {settings.paperWidth || '75mm'} Thermal</span>
+                    {printerEnv.viaLocalBridge && (
+                      <span style={{ color: '#16a34a', fontWeight: 700 }}>· Local PC USB Bridge</span>
+                    )}
+                    {printerEnv.cloudNoSpooler && (
+                      <span style={{ color: '#2563eb', fontWeight: 700 }}>· Cloud Mode</span>
+                    )}
                     {settings.autoCut !== false && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--color-lime-dark)', fontWeight: 600 }}>
                         <Scissors size={11} /> Auto-Cut
@@ -509,24 +564,29 @@ export function ThermalPrintModal({
               {/* Left: Thermal Paper Live Preview */}
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-ash)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
-                  {settings.paperWidth === '58mm' ? '58mm (2-Inch)' : '80mm (3-Inch)'} Receipt Preview
+                  {settings.paperWidth === '58mm'
+                    ? '58mm (2-Inch)'
+                    : settings.paperWidth === '80mm'
+                    ? '80mm (Wide 3-Inch)'
+                    : '75mm (Thermal Roll)'}{' '}
+                  Receipt Preview
                 </div>
 
                 <div
                   style={{
-                    width: settings.paperWidth === '58mm' ? 250 : 330,
+                    width: settings.paperWidth === '58mm' ? 240 : settings.paperWidth === '80mm' ? 320 : 290,
                     background: '#ffffff',
                     color: '#0f172a',
-                    padding: '16px 14px 24px',
+                    padding: '14px 12px 22px',
                     borderRadius: 6,
                     border: '1px solid #cbd5e1',
                     boxShadow: '0 8px 20px rgba(15, 23, 42, 0.08)',
                     fontFamily: "'Courier New', Courier, monospace",
-                    fontSize: settings.paperWidth === '58mm' ? '11px' : '11.5px',
-                    lineHeight: 1.4,
+                    fontSize: settings.paperWidth === '58mm' ? '10.5px' : '11px',
+                    lineHeight: 1.38,
                   }}
                 >
-                  <div>
+                  <div ref={receiptRef}>
                     <div style={{ textAlign: 'center' }}>
                       <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '0.6px' }}>
                         {settings.shopName}
@@ -557,10 +617,16 @@ export function ThermalPrintModal({
                   <>
                     <div className="glass-card" style={{ padding: 20 }}>
                       <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 6 }}>
-                        Direct USB Thermal Print
+                        {printerEnv.cloudNoSpooler && settings.usbMode !== 'webusb'
+                          ? `${settings.paperWidth || '75mm'} Thermal Print (Cloud Mode)`
+                          : 'Direct USB Thermal Print'}
                       </div>
                       <p style={{ fontSize: '0.8rem', color: 'var(--color-ash)', marginBottom: 16 }}>
-                        Sends the bill straight to your USB ATPOS HL-300 printer & cuts automatically — no browser A4 print popup.
+                        {printerEnv.cloudNoSpooler && settings.usbMode !== 'webusb'
+                          ? `Prints cleanly at exact ${settings.paperWidth || '75mm'} receipt width through your browser/Windows printer driver.`
+                          : printerEnv.viaLocalBridge
+                          ? `Bridged from Vercel to your shop PC (${printerEnv.bridgeUrl}) for silent USB auto-cut printing.`
+                          : 'Sends the bill straight to your USB ATPOS HL-300 printer & cuts automatically — no browser A4 print popup.'}
                       </p>
 
                       {/* Selected / Detected Printer Badge */}
@@ -570,19 +636,25 @@ export function ThermalPrintModal({
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           padding: '10px 12px',
-                          background: 'var(--color-surface)',
-                          border: '1px solid var(--color-border)',
+                          background: printerEnv.cloudNoSpooler ? '#eff6ff' : 'var(--color-surface)',
+                          border: printerEnv.cloudNoSpooler ? '1px solid #bfdbfe' : '1px solid var(--color-border)',
                           borderRadius: 10,
                           marginBottom: 14,
                           fontSize: '0.8rem',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <Usb size={15} color="var(--color-lime-dark)" />
+                          {printerEnv.cloudNoSpooler ? (
+                            <Globe size={15} color="#2563eb" />
+                          ) : (
+                            <Usb size={15} color="var(--color-lime-dark)" />
+                          )}
                           <span>
-                            <b>Target USB:</b>{' '}
+                            <b>Target:</b>{' '}
                             {settings.usbMode === 'webusb'
                               ? 'Direct WebUSB Device'
+                              : printerEnv.cloudNoSpooler
+                              ? `Cloud Host (Use ${settings.paperWidth || '75mm'} Driver Print)`
                               : settings.usbPrinterName && settings.usbPrinterName !== 'auto'
                               ? settings.usbPrinterName
                               : detectedThermal
@@ -592,51 +664,109 @@ export function ThermalPrintModal({
                         </div>
                         <button
                           type="button"
-                          onClick={loadUsbPrinters}
+                          onClick={() => loadUsbPrinters()}
                           className="btn-ghost"
                           style={{ padding: 4 }}
-                          title="Refresh USB printers"
+                          title="Refresh USB printers / check local shop PC bridge"
                         >
                           <RefreshCw size={13} className={loadingPrinters ? 'animate-spin' : ''} />
                         </button>
                       </div>
 
-                      {/* SINGLE Direct USB Print Button */}
-                      <button
-                        type="button"
-                        onClick={() => handleDirectUsbPrint(false)}
-                        disabled={printing}
-                        className="btn-primary"
-                        style={{
-                          width: '100%',
-                          justifyContent: 'center',
-                          padding: '14px 18px',
-                          gap: 10,
-                          borderRadius: 12,
-                          fontSize: '0.95rem',
-                          fontWeight: 700,
-                        }}
-                      >
-                        <Printer size={19} />
-                        <span>{printing ? 'Printing via USB...' : 'Print Bill Now (USB)'}</span>
-                      </button>
+                      {/* Primary Print Action */}
+                      {printerEnv.cloudNoSpooler && settings.usbMode !== 'webusb' ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <button
+                            type="button"
+                            onClick={handleBrowserThermalPrint}
+                            className="btn-primary"
+                            style={{
+                              width: '100%',
+                              justifyContent: 'center',
+                              padding: '14px 18px',
+                              gap: 10,
+                              borderRadius: 12,
+                              fontSize: '0.95rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <Printer size={19} />
+                            <span>Print {settings.paperWidth || '75mm'} Receipt Now</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleWebUsbPrint}
+                            disabled={printing}
+                            className="btn-outline"
+                            style={{
+                              width: '100%',
+                              justifyContent: 'center',
+                              padding: '9px 14px',
+                              gap: 8,
+                              borderRadius: 10,
+                              fontSize: '0.8rem',
+                            }}
+                          >
+                            <Usb size={15} />
+                            <span>{printing ? 'Connecting WebUSB...' : 'Or Pair & Print via Chrome WebUSB'}</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <button
+                            type="button"
+                            onClick={() => handleDirectUsbPrint(false)}
+                            disabled={printing}
+                            className="btn-primary"
+                            style={{
+                              width: '100%',
+                              justifyContent: 'center',
+                              padding: '14px 18px',
+                              gap: 10,
+                              borderRadius: 12,
+                              fontSize: '0.95rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <Printer size={19} />
+                            <span>{printing ? 'Printing via USB...' : 'Print Bill Now (USB)'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleBrowserThermalPrint}
+                            className="btn-ghost"
+                            style={{
+                              width: '100%',
+                              justifyContent: 'center',
+                              padding: '7px 12px',
+                              fontSize: '0.78rem',
+                              gap: 6,
+                            }}
+                          >
+                            <Printer size={14} /> {settings.paperWidth || '75mm'} Browser Print Fallback
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div
                       style={{
                         padding: 15,
                         borderRadius: 12,
-                        background: 'rgba(101, 163, 13, 0.06)',
-                        border: '1px solid rgba(101, 163, 13, 0.2)',
+                        background: printerEnv.cloudNoSpooler ? '#eff6ff' : 'rgba(101, 163, 13, 0.06)',
+                        border: printerEnv.cloudNoSpooler ? '1px solid #bfdbfe' : '1px solid rgba(101, 163, 13, 0.2)',
                         fontSize: '0.8rem',
                         color: 'var(--color-dark-muted)',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: 'var(--color-lime-dark)', marginBottom: 6 }}>
-                        <Info size={15} /> Zero-Popup USB Printing
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: printerEnv.cloudNoSpooler ? '#1d4ed8' : 'var(--color-lime-dark)', marginBottom: 6 }}>
+                        <Info size={15} />{' '}
+                        {printerEnv.cloudNoSpooler ? 'Printing From Vercel (Cloud)' : 'Zero-Popup USB Printing'}
                       </div>
                       <p style={{ margin: 0, lineHeight: 1.55 }}>
-                        Plug the ATPOS HL-300 USB cable into this Windows PC and install its driver. Click <b>USB Setup</b> above once if you want to lock a specific USB printer name or test the cutter.
+                        {printerEnv.cloudNoSpooler
+                          ? `Render cloud server cannot reach a physical USB cable directly. Click "Print ${settings.paperWidth || '75mm'} Receipt Now" above and pick your ATPOS printer (select Margins: None / Scale: 100% once in Chrome), OR run your local backend on this Windows PC (localhost:5000) and hit Refresh above for silent auto-cut printing even from Vercel.`
+                          : 'Plug the ATPOS HL-300 USB cable into this Windows PC and install its driver. Click USB Setup above once if you want to lock a specific USB printer name or test the cutter.'}
                       </p>
                     </div>
                   </>
@@ -741,29 +871,40 @@ export function ThermalPrintModal({
                         />
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div>
+                            <label className="input-label">Paper Width</label>
+                            <select
+                              className="input-field"
+                              value={settings.paperWidth || '75mm'}
+                              onChange={(e) => setSettings({ ...settings, paperWidth: e.target.value })}
+                            >
+                              <option value="75mm">75mm (ATPOS HL-300 · 42 chars)</option>
+                              <option value="80mm">80mm (Wide 3-Inch · 46 chars)</option>
+                              <option value="58mm">58mm (2-Inch · 32 chars)</option>
+                            </select>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', paddingTop: 20 }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600 }}>
+                              <input
+                                type="checkbox"
+                                checked={settings.autoCut !== false}
+                                onChange={(e) => setSettings({ ...settings, autoCut: e.target.checked })}
+                              />
+                              Auto-Cutter
+                            </label>
+                          </div>
+                        </div>
+
                         <div>
-                          <label className="input-label">Paper Width</label>
-                          <select
+                          <label className="input-label">Local Shop PC Bridge URL (for Vercel Cloud)</label>
+                          <input
                             className="input-field"
-                            value={settings.paperWidth}
-                            onChange={(e) => setSettings({ ...settings, paperWidth: e.target.value })}
-                          >
-                            <option value="80mm">80mm (3 Inch - ATPOS HL-300)</option>
-                            <option value="58mm">58mm (2 Inch)</option>
-                          </select>
+                            placeholder="http://localhost:5000"
+                            value={settings.localBridgeUrl || 'http://localhost:5000'}
+                            onChange={(e) => setSettings({ ...settings, localBridgeUrl: e.target.value })}
+                          />
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', paddingTop: 20 }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600 }}>
-                            <input
-                              type="checkbox"
-                              checked={settings.autoCut !== false}
-                              onChange={(e) => setSettings({ ...settings, autoCut: e.target.checked })}
-                            />
-                            Auto-Cutter
-                          </label>
-                        </div>
-                      </div>
 
                       <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                         <button type="submit" className="btn-primary" style={{ flex: 1, gap: 6, padding: '9px 14px' }}>

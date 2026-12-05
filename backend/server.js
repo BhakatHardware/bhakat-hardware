@@ -28,6 +28,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Middleware
+app.use((req, res, next) => {
+  // Allow HTTPS Vercel frontend to reach local shop PC print bridge (http://localhost:5000)
+  if (req.headers['access-control-request-private-network']) {
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  }
+  next();
+});
 app.use(cors({
   origin: true, // Allow local network devices (e.g. phone on shop Wi-Fi)
   credentials: true

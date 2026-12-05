@@ -9,7 +9,8 @@ import axios from 'axios';
  * 2. Fallback: Chrome WebUSB (navigator.usb -> USB Printer OUT endpoint)
  */
 
-const SETTINGS_KEY = 'bh_printer_settings_usb_v2';
+const SETTINGS_KEY = 'bh_printer_settings_usb_v3';
+const LEGACY_SETTINGS_KEY = 'bh_printer_settings_usb_v2';
 
 export const DEFAULT_PRINTER_SETTINGS = {
   shopName: 'BHAKAT HARDWARE',
@@ -18,9 +19,10 @@ export const DEFAULT_PRINTER_SETTINGS = {
   phone: '+91 91537 60277',
   gstin: '19AMNPB6339A1Z7',
   footer: 'Thank you for your business! Visit Again.',
-  paperWidth: '80mm', // '80mm' (48 chars - ATPOS HL-300) or '58mm' (32 chars)
+  paperWidth: '75mm', // '75mm' (42 chars default) | '80mm' (46 chars) | '58mm' (32 chars)
   usbPrinterName: 'auto', // 'auto' or exact Windows USB printer name
   usbMode: 'windows', // 'windows' (Windows USB Driver RAW) | 'webusb' (Chrome WebUSB)
+  localBridgeUrl: 'http://localhost:5000', // Local PC print bridge when opening deployed Vercel app
   autoCut: true,
 };
 
@@ -28,6 +30,19 @@ export const getPrinterSettings = () => {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) return { ...DEFAULT_PRINTER_SETTINGS, ...JSON.parse(raw) };
+
+    // One-time migration from v2 settings -> carry over shop info/printer, default paper to 75mm
+    const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      const migrated = {
+        ...DEFAULT_PRINTER_SETTINGS,
+        ...legacy,
+        paperWidth: legacy.paperWidth === '58mm' ? '58mm' : '75mm',
+      };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
   } catch { /* ignore */ }
   return { ...DEFAULT_PRINTER_SETTINGS };
 };
@@ -129,25 +144,35 @@ class EscPosBuilder {
   }
 
   tableRow(name, qty, rate, amt) {
-    if (this.charsPerLine < 44) {
+    if (this.charsPerLine < 40) {
       this.wrapText(name);
       return this.row(`  ${qty} x ${rate}`, amt);
     }
+
+    // 75mm (42 chars): 17 + 1 + 6 + 1 + 7 + 1 + 9 = 42
+    // 80mm (46 chars): 20 + 1 + 6 + 1 + 8 + 1 + 9 = 46
+    const nameW = this.charsPerLine >= 46 ? 20 : 17;
+    const rateW = this.charsPerLine >= 46 ? 8 : 7;
+    const qtyW = 6;
+    const amtW = 9;
+
     const cleanName = toAscii(name).trim();
-    const firstChunk = cleanName.slice(0, 21);
+    const firstChunk = cleanName.slice(0, nameW);
     const line1 =
-      padRight(firstChunk, 21) +
+      padRight(firstChunk, nameW) +
       ' ' +
-      padLeft(qty, 6) +
+      padLeft(qty, qtyW) +
       ' ' +
-      padLeft(rate, 9) +
-      padLeft(amt, 11);
+      padLeft(rate, rateW) +
+      ' ' +
+      padLeft(amt, amtW);
     this.line(line1);
-    if (cleanName.length > 21) {
-      let rest = cleanName.slice(21).trim();
+    if (cleanName.length > nameW) {
+      const wrapWidth = this.charsPerLine - 2;
+      let rest = cleanName.slice(nameW).trim();
       while (rest.length > 0) {
-        this.line('  ' + rest.slice(0, 44));
-        rest = rest.slice(44).trim();
+        this.line('  ' + rest.slice(0, wrapWidth));
+        rest = rest.slice(wrapWidth).trim();
       }
     }
     return this;
@@ -184,7 +209,11 @@ class EscPosBuilder {
   }
 }
 
-const getChars = (settings) => (settings?.paperWidth === '58mm' ? 32 : 48);
+const getChars = (settings) => {
+  if (settings?.paperWidth === '58mm') return 32;
+  if (settings?.paperWidth === '80mm') return 46;
+  return 42; // '75mm' default
+};
 
 function appendStoreHeader(b, settings) {
   b.align('center')
@@ -208,7 +237,12 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   b.hr('-');
 
   b.align('left');
-  b.row(`Bill No: ${sale.invoiceNumber || 'N/A'}`, fmtDate(sale.saleDate || sale.createdAt));
+  if (b.charsPerLine < 40) {
+    b.line(`Bill#: ${sale.invoiceNumber || 'N/A'}`);
+    b.line(`Date : ${fmtDate(sale.saleDate || sale.createdAt)}`);
+  } else {
+    b.row(`Bill#: ${sale.invoiceNumber || 'N/A'}`, fmtDate(sale.saleDate || sale.createdAt));
+  }
   b.line(`Customer: ${toAscii(sale.customerName || 'Walk-in Customer')}`);
   if (sale.customerPhone) b.line(`Mobile  : ${toAscii(sale.customerPhone)}`);
   b.hr('-');
@@ -481,19 +515,55 @@ function uint8ToBase64(uint8) {
 }
 
 /**
- * Fetch Windows USB printers from local backend
+ * Fetch Windows USB printers from active backend, or auto-probe local shop PC bridge when running on Vercel/Render cloud
  */
-export async function fetchUsbPrinters() {
+export async function fetchUsbPrinters(localBridgeUrl = DEFAULT_PRINTER_SETTINGS.localBridgeUrl) {
   const res = await axios.get('/api/printer/usb-list');
-  return res.data?.printers || [];
+  const data = res.data || {};
+
+  if (data.platform === 'win32') {
+    return {
+      printers: data.printers || [],
+      platform: 'win32',
+      viaLocalBridge: false,
+      cloudNoSpooler: false,
+    };
+  }
+
+  // Hosted on cloud Linux (e.g. Render) — probe shop PC's local Windows backend if reachable
+  const cleanBridge = String(localBridgeUrl || 'http://localhost:5000').replace(/\/+$/, '');
+  if (cleanBridge) {
+    try {
+      const bridgeRes = await axios.get(`${cleanBridge}/api/printer/usb-list`, { timeout: 1500 });
+      if (bridgeRes.data?.platform === 'win32') {
+        return {
+          printers: bridgeRes.data.printers || [],
+          platform: 'win32',
+          viaLocalBridge: true,
+          bridgeUrl: cleanBridge,
+          cloudNoSpooler: false,
+        };
+      }
+    } catch {
+      // Local shop PC bridge not running/reachable from this browser
+    }
+  }
+
+  return {
+    printers: [],
+    platform: data.platform || 'linux',
+    viaLocalBridge: false,
+    cloudNoSpooler: true,
+  };
 }
 
 /**
  * Direct Silent USB Print via Windows Spooler (NO browser print dialog, NO A4)
  */
-export async function printViaWindowsUsb(uint8Bytes, printerName = 'auto') {
+export async function printViaWindowsUsb(uint8Bytes, printerName = 'auto', bridgeUrl = '') {
   const dataBase64 = uint8ToBase64(uint8Bytes);
-  const res = await axios.post('/api/printer/usb', {
+  const url = bridgeUrl ? `${bridgeUrl.replace(/\/+$/, '')}/api/printer/usb` : '/api/printer/usb';
+  const res = await axios.post(url, {
     printerName: printerName || 'auto',
     dataBase64,
   });
@@ -548,9 +618,86 @@ export async function printViaWebUsb(uint8Bytes) {
 /**
  * Unified Silent USB Print Dispatcher (Never opens Chrome's A4 browser dialog)
  */
-export async function printDirectUsb(uint8Bytes, settings = getPrinterSettings()) {
+export async function printDirectUsb(uint8Bytes, settings = getPrinterSettings(), printerEnv = null) {
   if (settings.usbMode === 'webusb') {
     return printViaWebUsb(uint8Bytes);
   }
-  return printViaWindowsUsb(uint8Bytes, settings.usbPrinterName || 'auto');
+  if (printerEnv?.cloudNoSpooler) {
+    const err = new Error('Cloud server cannot access your local USB port directly. Use 75mm Browser Print or run local shop server.');
+    err.code = 'CLOUD_NO_USB_SPOOLER';
+    throw err;
+  }
+  const bridgeUrl = printerEnv?.viaLocalBridge ? (printerEnv.bridgeUrl || settings.localBridgeUrl) : '';
+  return printViaWindowsUsb(uint8Bytes, settings.usbPrinterName || 'auto', bridgeUrl);
+}
+
+/**
+ * Exact-width Thermal Browser Print (75mm / 80mm / 58mm @page receipt styling — works on Vercel cloud without localhost)
+ */
+export function printThermalReceiptIframe(receiptElement, settings = getPrinterSettings()) {
+  if (!receiptElement) return;
+  const widthMm = settings.paperWidth === '58mm' ? '58mm' : settings.paperWidth === '80mm' ? '80mm' : '75mm';
+  const innerWidthMm = settings.paperWidth === '58mm' ? '52mm' : settings.paperWidth === '80mm' ? '74mm' : '68mm';
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Receipt - Bhakat Hardware</title>
+<style>
+  @page { size: ${widthMm} auto; margin: 1.5mm 2mm; }
+  * { box-sizing: border-box; }
+  html, body {
+    width: ${innerWidthMm};
+    margin: 0 auto;
+    padding: 2mm 0 6mm;
+    background: #fff;
+    color: #000;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: ${settings.paperWidth === '58mm' ? '10.5px' : '11px'};
+    line-height: 1.35;
+  }
+  .center { text-align: center; }
+  .bold { font-weight: 700; }
+  .small { font-size: 10px; }
+  .hr-dashed { border-top: 1px dashed #000; margin: 5px 0; }
+  .hr-solid { border-top: 1.5px solid #000; margin: 5px 0; }
+  .flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+  .item-table { width: 100%; border-collapse: collapse; margin: 2px 0; }
+  .item-table th { font-size: 10px; text-align: left; padding-bottom: 3px; border-bottom: 1px dashed #000; }
+  .item-table td { padding: 3px 0; vertical-align: top; font-size: 10.5px; }
+  .item-table .num { text-align: right; white-space: nowrap; }
+  .item-name { font-weight: 600; word-break: break-word; padding-right: 4px; }
+  .grand-total { font-size: 13.5px; font-weight: 800; padding: 3px 0; }
+</style>
+</head>
+<body>${receiptElement.innerHTML}</body>
+</html>`);
+  doc.close();
+
+  const cleanup = () => {
+    setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 500);
+  };
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } finally {
+      cleanup();
+    }
+  }, 150);
 }
