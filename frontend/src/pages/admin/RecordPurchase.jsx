@@ -61,12 +61,13 @@ export default function RecordPurchase() {
       return;
     }
     const lower = q.toLowerCase();
-    // Unlike Sale, Purchase searches ALL products including 0-stock items
+    // Unlike Sale, Purchase searches ALL purchasable products (including 0-stock, excluding Indigenous)
     const results = products.filter(
       (p) =>
-        p.name?.toLowerCase().includes(lower) ||
-        p.sku?.toLowerCase().includes(lower) ||
-        p.size?.toLowerCase().includes(lower)
+        !p.isIndigenous &&
+        (p.name?.toLowerCase().includes(lower) ||
+          p.sku?.toLowerCase().includes(lower) ||
+          p.size?.toLowerCase().includes(lower))
     );
     setSearchResults(results.slice(0, 10));
   };

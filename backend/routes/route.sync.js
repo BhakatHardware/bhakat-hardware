@@ -15,9 +15,9 @@ import Material from '../models/model.material.js';
 import Project from '../models/model.project.js';
 
 const SYNC_COLLECTIONS = [
-  { model: Product, col: 'products' },
-  { model: Purchase, col: 'purchases' },
-  { model: Sale, col: 'sales' },
+  { model: Product, col: 'products', uniqueField: 'sku' },
+  { model: Purchase, col: 'purchases', uniqueField: 'purchaseNumber' },
+  { model: Sale, col: 'sales', uniqueField: 'invoiceNumber' },
   { model: Debt, col: 'debts' },
   { model: Cashflow, col: 'cashflows' },
   { model: Material, col: 'materials' },
@@ -81,6 +81,85 @@ async function withCloudConnection(callback) {
   }
 }
 
+/**
+ * Safely sync docs from source array into targetCollection (Mongoose Model or native Mongo Collection).
+ * Automatically resolves secondary unique-index collisions (e.g. invoiceNumber, sku, purchaseNumber)
+ * when two different _ids were created independently on Local vs Cloud.
+ */
+async function syncDocsIntoTarget(sourceDocs, targetCol, uniqueField) {
+  if (!sourceDocs || sourceDocs.length === 0) {
+    return { total: 0, upserted: 0, modified: 0 };
+  }
+
+  const isMongooseModel = typeof targetCol.find === 'function' && !!targetCol.schema;
+  const projection = uniqueField ? { _id: 1, [uniqueField]: 1 } : { _id: 1 };
+
+  const targetExisting = isMongooseModel
+    ? await targetCol.find({}, projection).lean()
+    : await targetCol.find({}, { projection }).toArray();
+
+  const existingIds = new Set(targetExisting.map((d) => String(d._id)));
+  const keyToId = new Map();
+
+  if (uniqueField) {
+    for (const d of targetExisting) {
+      if (d[uniqueField]) {
+        keyToId.set(String(d[uniqueField]), String(d._id));
+      }
+    }
+  }
+
+  const updateOps = [];
+  const insertOps = [];
+
+  for (const rawDoc of sourceDocs) {
+    const doc = { ...rawDoc };
+    const docIdStr = String(doc._id);
+
+    if (uniqueField && doc[uniqueField]) {
+      const baseVal = String(doc[uniqueField]);
+      const ownerId = keyToId.get(baseVal);
+
+      if (ownerId && ownerId !== docIdStr) {
+        // Collision with another record -> assign non-colliding suffix so BOTH records are kept
+        let suffix = 2;
+        let candidate = `${baseVal}-${suffix}`;
+        while (keyToId.has(candidate) && keyToId.get(candidate) !== docIdStr) {
+          suffix++;
+          candidate = `${baseVal}-${suffix}`;
+        }
+        doc[uniqueField] = candidate;
+      }
+
+      keyToId.set(String(doc[uniqueField]), docIdStr);
+    }
+
+    const op = {
+      replaceOne: {
+        filter: { _id: doc._id },
+        replacement: doc,
+        upsert: true,
+      },
+    };
+
+    // Run updates to existing target _ids BEFORE inserting new _ids so freed keys never collide mid-batch
+    if (existingIds.has(docIdStr)) {
+      updateOps.push(op);
+    } else {
+      insertOps.push(op);
+    }
+  }
+
+  const orderedOps = [...updateOps, ...insertOps];
+  const result = await targetCol.bulkWrite(orderedOps);
+
+  return {
+    total: sourceDocs.length,
+    upserted: result.upsertedCount || 0,
+    modified: result.modifiedCount || 0,
+  };
+}
+
 // 1. GET /api/sync/status — Current database & sync status
 router.get('/status', authMiddleware, async (req, res) => {
   try {
@@ -94,7 +173,6 @@ router.get('/status', authMiddleware, async (req, res) => {
       Project.countDocuments(),
     ]);
 
-    // Count pending local images
     const [pendingProdImgs, pendingMatImgs, pendingProjImgs] = await Promise.all([
       Product.countDocuments({ imageUrl: { $regex: '^/uploads/' } }),
       Material.countDocuments({ imageUrl: { $regex: '^/uploads/' } }),
@@ -155,36 +233,14 @@ async function uploadPendingLocalImages() {
 // 2. POST /api/sync/push — Push Local changes to Cloud Atlas
 router.post('/push', authMiddleware, async (req, res) => {
   try {
-    // Step 1: Upload any pending offline photos to Cloudinary
     const uploadedImages = await uploadPendingLocalImages();
 
-    // Step 2: Push collections to Cloud Atlas
     const pushResults = await withCloudConnection(async (cloudConn) => {
-      const collections = SYNC_COLLECTIONS;
-
       const stats = {};
-
-      for (const { model, col } of collections) {
+      for (const { model, col, uniqueField } of SYNC_COLLECTIONS) {
         const localDocs = await model.find().lean();
-        if (localDocs.length > 0) {
-          const ops = localDocs.map(doc => ({
-            replaceOne: {
-              filter: { _id: doc._id },
-              replacement: doc,
-              upsert: true,
-            }
-          }));
-          const result = await cloudConn.collection(col).bulkWrite(ops);
-          stats[col] = {
-            total: localDocs.length,
-            upserted: result.upsertedCount,
-            modified: result.modifiedCount,
-          };
-        } else {
-          stats[col] = { total: 0, upserted: 0, modified: 0 };
-        }
+        stats[col] = await syncDocsIntoTarget(localDocs, cloudConn.collection(col), uniqueField);
       }
-
       return stats;
     });
 
@@ -206,31 +262,11 @@ router.post('/push', authMiddleware, async (req, res) => {
 router.post('/pull', authMiddleware, async (req, res) => {
   try {
     const pullResults = await withCloudConnection(async (cloudConn) => {
-      const collections = SYNC_COLLECTIONS;
-
       const stats = {};
-
-      for (const { model, col } of collections) {
+      for (const { model, col, uniqueField } of SYNC_COLLECTIONS) {
         const cloudDocs = await cloudConn.collection(col).find().toArray();
-        if (cloudDocs.length > 0) {
-          const ops = cloudDocs.map(doc => ({
-            replaceOne: {
-              filter: { _id: doc._id },
-              replacement: doc,
-              upsert: true,
-            }
-          }));
-          const result = await model.bulkWrite(ops);
-          stats[col] = {
-            total: cloudDocs.length,
-            upserted: result.upsertedCount,
-            modified: result.modifiedCount,
-          };
-        } else {
-          stats[col] = { total: 0, upserted: 0, modified: 0 };
-        }
+        stats[col] = await syncDocsIntoTarget(cloudDocs, model, uniqueField);
       }
-
       return stats;
     });
 
@@ -250,26 +286,13 @@ router.post('/pull', authMiddleware, async (req, res) => {
 // 4. POST /api/sync/two-way — Smart Sync (Pull first, then Push)
 router.post('/two-way', authMiddleware, async (req, res) => {
   try {
-    // 1. Pull changes from cloud first (e.g. overnight changes by father)
+    // 1. Pull changes from cloud first
     const pullStats = await withCloudConnection(async (cloudConn) => {
-      const collections = SYNC_COLLECTIONS;
-
       const stats = {};
-      for (const { model, col } of collections) {
+      for (const { model, col, uniqueField } of SYNC_COLLECTIONS) {
         const cloudDocs = await cloudConn.collection(col).find().toArray();
-        if (cloudDocs.length > 0) {
-          const ops = cloudDocs.map(doc => ({
-            replaceOne: {
-              filter: { _id: doc._id },
-              replacement: doc,
-              upsert: true,
-            }
-          }));
-          await model.bulkWrite(ops);
-          stats[col] = cloudDocs.length;
-        } else {
-          stats[col] = 0;
-        }
+        const r = await syncDocsIntoTarget(cloudDocs, model, uniqueField);
+        stats[col] = r.total;
       }
       return stats;
     });
@@ -279,24 +302,11 @@ router.post('/two-way', authMiddleware, async (req, res) => {
 
     // 3. Push local changes to Cloud Atlas
     const pushStats = await withCloudConnection(async (cloudConn) => {
-      const collections = SYNC_COLLECTIONS;
-
       const stats = {};
-      for (const { model, col } of collections) {
+      for (const { model, col, uniqueField } of SYNC_COLLECTIONS) {
         const localDocs = await model.find().lean();
-        if (localDocs.length > 0) {
-          const ops = localDocs.map(doc => ({
-            replaceOne: {
-              filter: { _id: doc._id },
-              replacement: doc,
-              upsert: true,
-            }
-          }));
-          await cloudConn.collection(col).bulkWrite(ops);
-          stats[col] = localDocs.length;
-        } else {
-          stats[col] = 0;
-        }
+        const r = await syncDocsIntoTarget(localDocs, cloudConn.collection(col), uniqueField);
+        stats[col] = r.total;
       }
       return stats;
     });

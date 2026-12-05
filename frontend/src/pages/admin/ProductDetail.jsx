@@ -42,6 +42,7 @@ export default function ProductDetail() {
         size: res.data.size,
         unit: res.data.unit,
         location: res.data.location || '',
+        isIndigenous: Boolean(res.data.isIndigenous),
         purchasePrice: res.data.purchasePrice ?? res.data.avgPurchasePrice ?? 0,
         sellingPrice: res.data.sellingPrice ?? 0,
         totalStock: res.data.totalStock ?? 0,
@@ -124,6 +125,11 @@ export default function ProductDetail() {
           <h1 className="font-display" style={{ fontSize: '1.4rem', fontWeight: 800 }}>{product.name}</h1>
           <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="badge badge-blue" style={{ fontSize: '0.65rem' }}>{product.category}</span>
+            {product.isIndigenous && (
+              <span className="badge" style={{ fontSize: '0.65rem', background: '#ede9fe', color: '#6d28d9' }}>
+                Indigenous • Made in Shop
+              </span>
+            )}
             <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--color-ash)' }}>{product.sku}</span>
             {product.location && (
               <span className="badge badge-gray" style={{ fontSize: '0.68rem', gap: 4 }}>
@@ -140,12 +146,19 @@ export default function ProductDetail() {
 
       {/* Stats row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 20 }}>
-        {[
-          { label: 'Total Stock', value: `${product.totalStock} ${product.unit}`, color: product.totalStock === 0 ? '#f87171' : product.totalStock <= 5 ? '#fbbf24' : '#4ade80' },
-          { label: 'Purchase Price', value: fmt(currentPurchasePrice), color: 'var(--color-ash)' },
-          { label: 'Selling Price', value: fmt(currentSellingPrice), color: 'var(--color-lime-dark)' },
-          { label: 'Margin', value: `${fmt(marginAmt)} (${marginPct}%)`, color: marginAmt >= 0 ? '#4ade80' : '#f87171' },
-        ].map(s => (
+        {(product.isIndigenous
+          ? [
+              { label: 'Stock Mode', value: 'No Limit', color: '#6d28d9' },
+              { label: 'Unit', value: product.unit || 'kg', color: 'var(--color-ash)' },
+              { label: `Selling Rate / ${product.unit || 'kg'}`, value: fmt(currentSellingPrice), color: 'var(--color-lime-dark)' },
+            ]
+          : [
+              { label: 'Total Stock', value: `${product.totalStock} ${product.unit}`, color: product.totalStock === 0 ? '#f87171' : product.totalStock <= 5 ? '#fbbf24' : '#4ade80' },
+              { label: 'Purchase Price', value: fmt(currentPurchasePrice), color: 'var(--color-ash)' },
+              { label: 'Selling Price', value: fmt(currentSellingPrice), color: 'var(--color-lime-dark)' },
+              { label: 'Margin', value: `${fmt(marginAmt)} (${marginPct}%)`, color: marginAmt >= 0 ? '#4ade80' : '#f87171' },
+            ]
+        ).map(s => (
           <div key={s.label} className="glass-card" style={{ padding: '16px 20px', textAlign: 'center' }}>
             <div style={{ fontSize: '1.25rem', fontWeight: 800, color: s.color }}>{s.value}</div>
             <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginTop: 4 }}>{s.label}</div>
@@ -161,6 +174,16 @@ export default function ProductDetail() {
             <div style={{ gridColumn: '1/-1' }}>
               <label className="input-label">Name *</label>
               <input className="input-field" value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} required />
+            </div>
+            <div style={{ gridColumn: '1/-1', padding: '10px 12px', borderRadius: 8, background: editForm.isIndigenous ? 'rgba(139, 92, 246, 0.08)' : 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700, color: editForm.isIndigenous ? '#6d28d9' : 'var(--color-dark)' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(editForm.isIndigenous)}
+                  onChange={(e) => setEditForm(f => ({ ...f, isIndigenous: e.target.checked, unit: e.target.checked ? 'kg' : f.unit }))}
+                />
+                Indigenous / Self-Manufactured (No purchase or stock tracking; sold by rate)
+              </label>
             </div>
             <div>
               <label className="input-label">Category</label>
@@ -186,18 +209,22 @@ export default function ProductDetail() {
               <label className="input-label">Location (Optional)</label>
               <input className="input-field" placeholder="e.g., Rack A-2, Godown" value={editForm.location || ''} onChange={e => setEditForm(f => ({ ...f, location: e.target.value }))} />
             </div>
+            {!editForm.isIndigenous && (
+              <div>
+                <label className="input-label">Purchase Price / Cost (₹)</label>
+                <input className="input-field" type="number" min="0" step="0.01" value={editForm.purchasePrice} onChange={e => setEditForm(f => ({ ...f, purchasePrice: e.target.value }))} />
+              </div>
+            )}
             <div>
-              <label className="input-label">Purchase Price / Cost (₹)</label>
-              <input className="input-field" type="number" min="0" step="0.01" value={editForm.purchasePrice} onChange={e => setEditForm(f => ({ ...f, purchasePrice: e.target.value }))} />
-            </div>
-            <div>
-              <label className="input-label">Selling Price (₹)</label>
+              <label className="input-label">Selling Price / {editForm.unit || 'Unit'} (₹)</label>
               <input className="input-field" type="number" min="0" step="0.01" value={editForm.sellingPrice} onChange={e => setEditForm(f => ({ ...f, sellingPrice: e.target.value }))} />
             </div>
-            <div>
-              <label className="input-label">Current Stock</label>
-              <input className="input-field" type="number" min="0" value={editForm.totalStock} onChange={e => setEditForm(f => ({ ...f, totalStock: e.target.value }))} />
-            </div>
+            {!editForm.isIndigenous && (
+              <div>
+                <label className="input-label">Current Stock</label>
+                <input className="input-field" type="number" min="0" value={editForm.totalStock} onChange={e => setEditForm(f => ({ ...f, totalStock: e.target.value }))} />
+              </div>
+            )}
             <div style={{ gridColumn: '1/-1' }}>
               <label className="input-label">Description</label>
               <textarea className="input-field" rows={2} value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} style={{ resize: 'vertical' }} />
@@ -214,8 +241,9 @@ export default function ProductDetail() {
         </motion.div>
       )}
 
-      {/* Stock Management / Quick Restock */}
-      <div className="glass-card" style={{ padding: 24, marginBottom: 20 }}>
+      {/* Stock Management / Quick Restock (Hidden for Indigenous products) */}
+      {!product.isIndigenous && (
+        <div className="glass-card" style={{ padding: 24, marginBottom: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: addingStock ? 16 : 0 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: '1rem' }}>Stock Management</div>
@@ -251,10 +279,12 @@ export default function ProductDetail() {
             </div>
           </motion.div>
         )}
-      </div>
+        </div>
+      )}
 
-      {/* Purchase History */}
-      <div className="glass-card" style={{ padding: 24, marginBottom: 20 }}>
+      {/* Purchase History (Hidden for Indigenous products) */}
+      {!product.isIndigenous && (
+        <div className="glass-card" style={{ padding: 24, marginBottom: 20 }}>
         <div style={{ fontWeight: 700, marginBottom: 20 }}>Purchase History (Stock In) for {product.name}</div>
         {purchaseHistory.length === 0 ? (
           <p style={{ color: 'var(--color-ash)', fontSize: '0.875rem' }}>No purchases recorded for this product yet.</p>
@@ -286,7 +316,8 @@ export default function ProductDetail() {
             </table>
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Sales History */}
       <div className="glass-card" style={{ padding: 24, marginBottom: 40 }}>

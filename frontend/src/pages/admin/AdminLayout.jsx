@@ -152,9 +152,9 @@ export default function AdminLayout() {
       {/* Main */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {/* Top Bar */}
-        <header style={{ height: 60, background: 'var(--color-white)', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <button onClick={() => setSidebarOpen(o => !o)} className="btn-ghost" style={{ padding: 8 }}>
+        <header style={{ height: 60, background: 'var(--color-white)', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: isMobile ? '0 12px' : '0 24px', flexShrink: 0, gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 12, minWidth: 0 }}>
+            <button onClick={() => setSidebarOpen(o => !o)} className="btn-ghost" style={{ padding: 8, flexShrink: 0 }}>
               {sidebarOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
             <Link
@@ -163,19 +163,20 @@ export default function AdminLayout() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '6px 12px',
+                padding: isMobile ? '6px 10px' : '6px 12px',
                 borderRadius: 8,
                 background: 'var(--color-surface)',
                 border: '1px solid var(--color-border)',
-                fontSize: '0.8rem',
+                fontSize: isMobile ? '0.75rem' : '0.8rem',
                 fontWeight: 600,
                 color: 'var(--color-dark)',
                 textDecoration: 'none',
                 transition: 'var(--transition)',
+                whiteSpace: 'nowrap',
               }}
             >
               <Tag size={14} style={{ color: 'var(--color-lime-dark)' }} />
-              <span>Price Check</span>
+              <span>{isMobile ? 'Price' : 'Price Check'}</span>
             </Link>
             <Link
               to="/admin/sync"
@@ -183,29 +184,30 @@ export default function AdminLayout() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                padding: '6px 12px',
+                padding: isMobile ? '6px 10px' : '6px 12px',
                 borderRadius: 8,
                 background: 'var(--color-surface)',
                 border: '1px solid var(--color-border)',
-                fontSize: '0.8rem',
+                fontSize: isMobile ? '0.75rem' : '0.8rem',
                 fontWeight: 600,
                 color: 'var(--color-dark)',
                 textDecoration: 'none',
                 transition: 'var(--transition)',
+                whiteSpace: 'nowrap',
               }}
             >
               <Cloud size={14} style={{ color: 'var(--color-lime-dark)' }} />
-              <span>Cloud Sync</span>
+              <span>{isMobile ? 'Sync' : 'Cloud Sync'}</span>
             </Link>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ textAlign: 'right' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+            <div className="hidden sm:block" style={{ textAlign: 'right' }}>
               <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-dark)' }}>
                 {admin?.name && admin.name.toLowerCase() !== 'admin' ? admin.name : 'Bhakat Hardware'}
               </div>
               <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)', fontWeight: 500 }}>Owner</div>
             </div>
-            <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'linear-gradient(135deg, var(--color-lime-dark), var(--color-lime))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.8rem', color: 'var(--color-dark)', boxShadow: '0 2px 8px rgba(101,163,13,0.25)' }}>
+            <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'linear-gradient(135deg, var(--color-lime-dark), var(--color-lime))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.78rem', color: 'var(--color-dark)', boxShadow: '0 2px 8px rgba(101,163,13,0.25)' }}>
               BH
             </div>
           </div>

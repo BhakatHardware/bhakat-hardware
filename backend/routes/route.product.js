@@ -51,7 +51,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
 router.post('/', authMiddleware, async (req, res) => {
   try {
     const {
-      name, category, subCategory, size, unit, location,
+      name, category, subCategory, size, unit, location, isIndigenous,
       purchasePrice, sellingPrice, totalStock,
       description, imageUrl,
       // also handle legacy parameter names if passed
@@ -65,11 +65,17 @@ router.post('/', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Product unit is required.' });
     }
 
-    const stockQty = totalStock !== undefined && totalStock !== ''
+    const indigenous = Boolean(isIndigenous);
+
+    const stockQty = indigenous
+      ? 0
+      : totalStock !== undefined && totalStock !== ''
       ? Number(totalStock)
       : (quantityBought !== undefined && quantityBought !== '' ? Number(quantityBought) : 0);
 
-    const costPrice = purchasePrice !== undefined && purchasePrice !== '' && !isNaN(Number(purchasePrice))
+    const costPrice = indigenous
+      ? 0
+      : purchasePrice !== undefined && purchasePrice !== '' && !isNaN(Number(purchasePrice))
       ? Number(purchasePrice)
       : 0;
 
@@ -84,6 +90,7 @@ router.post('/', authMiddleware, async (req, res) => {
       size: size?.trim() || '',
       unit: unit.trim(),
       location: location?.trim() || '',
+      isIndigenous: indigenous,
       purchasePrice: costPrice,
       sellingPrice: sellPrice,
       totalStock: isNaN(stockQty) ? 0 : Math.max(0, stockQty),
@@ -102,7 +109,7 @@ router.post('/', authMiddleware, async (req, res) => {
 router.put('/:id', authMiddleware, async (req, res) => {
   try {
     const {
-      name, category, subCategory, size, unit, location,
+      name, category, subCategory, size, unit, location, isIndigenous,
       purchasePrice, sellingPrice, totalStock,
       description, imageUrl
     } = req.body;
@@ -121,9 +128,16 @@ router.put('/:id', authMiddleware, async (req, res) => {
     if (subCategory !== undefined) product.subCategory = subCategory;
     if (size !== undefined) product.size = size;
     if (location !== undefined) product.location = String(location).trim();
-    if (purchasePrice !== undefined) product.purchasePrice = purchasePrice === '' ? 0 : Number(purchasePrice) || 0;
+    if (isIndigenous !== undefined) product.isIndigenous = Boolean(isIndigenous);
+
+    if (product.isIndigenous) {
+      product.purchasePrice = 0;
+      product.totalStock = 0;
+    } else {
+      if (purchasePrice !== undefined) product.purchasePrice = purchasePrice === '' ? 0 : Number(purchasePrice) || 0;
+      if (totalStock !== undefined) product.totalStock = totalStock === '' ? 0 : Number(totalStock) || 0;
+    }
     if (sellingPrice !== undefined) product.sellingPrice = sellingPrice === '' ? 0 : Number(sellingPrice) || 0;
-    if (totalStock !== undefined) product.totalStock = totalStock === '' ? 0 : Number(totalStock) || 0;
     if (description !== undefined) product.description = description;
     if (imageUrl !== undefined) product.imageUrl = imageUrl;
 

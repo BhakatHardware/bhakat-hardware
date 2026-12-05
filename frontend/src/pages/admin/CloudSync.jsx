@@ -207,7 +207,7 @@ export default function CloudSync() {
             </div>
             <div>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-dark)' }}>Push to Cloud (Evening)</h3>
-              <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>Local PC $\rightarrow$ MongoDB Atlas & Cloudinary</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>Local PC → MongoDB Atlas & Cloudinary</div>
             </div>
           </div>
           <p style={{ fontSize: '0.825rem', color: 'var(--color-ash)', marginBottom: 16 }}>
@@ -232,7 +232,7 @@ export default function CloudSync() {
             </div>
             <div>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-dark)' }}>Pull from Cloud (Morning)</h3>
-              <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>MongoDB Atlas $\rightarrow$ Local PC</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>MongoDB Atlas → Local PC</div>
             </div>
           </div>
           <p style={{ fontSize: '0.825rem', color: 'var(--color-ash)', marginBottom: 16 }}>
@@ -275,9 +275,14 @@ export default function CloudSync() {
                 {syncResult.error ? 'Sync Encountered an Issue' : 'Sync Completed Successfully!'}
               </h4>
             </div>
-            <p style={{ fontSize: '0.875rem', color: 'var(--color-dark-muted)', marginBottom: 12 }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--color-dark-muted)', marginBottom: syncResult.details ? 6 : 12 }}>
               {syncResult.message || syncResult.error}
             </p>
+            {syncResult.details && (
+              <div style={{ fontSize: '0.78rem', color: '#b91c1c', background: 'rgba(239,68,68,0.08)', padding: '8px 12px', borderRadius: 8, marginBottom: 12, fontFamily: 'monospace', wordBreak: 'break-word' }}>
+                {syncResult.details}
+              </div>
+            )}
 
             {syncResult.uploadedImages !== undefined && (
               <div style={{ fontSize: '0.825rem', color: 'var(--color-ash)', marginBottom: 4 }}>

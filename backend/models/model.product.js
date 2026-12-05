@@ -11,6 +11,7 @@ const productSchema = new mongoose.Schema({
   size: { type: String, default: '' },           // e.g., "3/4 inch", "2mm"
   unit: { type: String, required: true, default: 'pcs', trim: true },        // pcs, kg, meter, bag, etc. (mandatory)
   location: { type: String, default: '', trim: true }, // optional shelf/rack/godown location
+  isIndigenous: { type: Boolean, default: false }, // self-manufactured: no stock/purchase tracking, sold by rate & qty
   purchasePrice: { type: Number, default: 0 },   // purchase/cost price per unit (can change anytime)
   sellingPrice: { type: Number, default: 0 },    // selling price per unit
   totalStock: { type: Number, default: 0 },      // stock quantity in hand
@@ -28,12 +29,18 @@ productSchema.pre('save', function () {
   }
 });
 
-// Auto-generate SKU
+// Auto-generate unique SKU
 productSchema.pre('save', async function () {
   if (!this.sku) {
+    const ProductModel = mongoose.model('Product');
     const prefix = (this.category || 'GE').slice(0, 2).toUpperCase();
-    const count = await mongoose.model('Product').countDocuments();
-    this.sku = `${prefix}-${String(count + 1).padStart(4, '0')}`;
+    let count = await ProductModel.countDocuments();
+    let candidate = `${prefix}-${String(count + 1).padStart(4, '0')}`;
+    while (await ProductModel.exists({ sku: candidate })) {
+      count++;
+      candidate = `${prefix}-${String(count + 1).padStart(4, '0')}`;
+    }
+    this.sku = candidate;
   }
 });
 

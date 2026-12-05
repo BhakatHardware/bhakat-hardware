@@ -33,26 +33,30 @@ router.post('/', authMiddleware, async (req, res) => {
       }
 
       if (item.productId) {
-        // Standard Inventory Product
+        // Standard Inventory Product (or Indigenous self-manufactured product)
         const product = await Product.findById(item.productId);
         if (!product) {
           return res.status(404).json({ message: `Product ${item.productId} not found.` });
         }
-        if (product.totalStock < qty) {
+
+        // Indigenous products have no stock limit & no stock deduction
+        if (!product.isIndigenous && product.totalStock < qty) {
           return res.status(400).json({
             message: `Insufficient stock for ${product.name}. Available: ${product.totalStock}`,
           });
         }
 
         const price = Number(item.sellingPrice ?? product.sellingPrice ?? 0);
-        const costPerUnit = Number(product.purchasePrice || 0);
+        const costPerUnit = product.isIndigenous ? 0 : Number(product.purchasePrice || 0);
         const lineRevenue = qty * price;
         const lineCost = qty * costPerUnit;
 
         subtotal += lineRevenue;
         totalCost += lineCost;
 
-        product.totalStock -= qty;
+        if (!product.isIndigenous) {
+          product.totalStock -= qty;
+        }
         // Permanently update selling price in Inventory only if explicitly requested
         if (item.updatePricePermanently === true && !isNaN(price) && price >= 0) {
           product.sellingPrice = price;

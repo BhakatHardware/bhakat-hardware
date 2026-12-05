@@ -40,14 +40,20 @@ const purchaseSchema = new mongoose.Schema({
   purchaseDate: { type: Date, default: Date.now },
 }, { timestamps: true });
 
-// Auto-generate purchase number
+// Auto-generate unique purchase number
 purchaseSchema.pre('save', async function () {
   if (!this.purchaseNumber) {
-    const count = await mongoose.model('Purchase').countDocuments();
+    const PurchaseModel = mongoose.model('Purchase');
+    let count = await PurchaseModel.countDocuments();
     const date = new Date();
     const year = date.getFullYear().toString().slice(-2);
     const month = String(date.getMonth() + 1).padStart(2, '0');
-    this.purchaseNumber = `PUR-${year}${month}-${String(count + 1).padStart(4, '0')}`;
+    let candidate = `PUR-${year}${month}-${String(count + 1).padStart(4, '0')}`;
+    while (await PurchaseModel.exists({ purchaseNumber: candidate })) {
+      count++;
+      candidate = `PUR-${year}${month}-${String(count + 1).padStart(4, '0')}`;
+    }
+    this.purchaseNumber = candidate;
   }
 });
 

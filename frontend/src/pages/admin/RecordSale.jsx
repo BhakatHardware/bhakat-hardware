@@ -44,7 +44,7 @@ export default function RecordSale() {
     const results = products.filter(
       (p) =>
         (p.name?.toLowerCase().includes(lower) || p.sku?.toLowerCase().includes(lower) || p.size?.toLowerCase().includes(lower)) &&
-        p.totalStock > 0
+        (p.isIndigenous || p.totalStock > 0)
     );
     setSearchResults(results.slice(0, 8));
   };
@@ -54,7 +54,12 @@ export default function RecordSale() {
       const existing = prev.find((i) => i.productId === product._id);
       if (existing) {
         return prev.map((i) =>
-          i.productId === product._id ? { ...i, quantity: Math.min(Number(i.quantity) + 1, i.maxStock) } : i
+          i.productId === product._id
+            ? {
+                ...i,
+                quantity: i.maxStock !== null ? Math.min(Number(i.quantity) + 1, i.maxStock) : Number(i.quantity) + 1,
+              }
+            : i
         );
       }
       return [
@@ -63,12 +68,13 @@ export default function RecordSale() {
           productId: product._id,
           productName: product.name,
           productSku: product.sku,
-          unit: product.unit || 'pcs',
+          unit: product.unit || (product.isIndigenous ? 'kg' : 'pcs'),
           sellingPrice: product.sellingPrice ?? 0,
           originalSellingPrice: product.sellingPrice ?? 0,
           updatePricePermanently: false,
           quantity: 1,
-          maxStock: product.totalStock,
+          maxStock: product.isIndigenous ? null : product.totalStock,
+          isIndigenous: Boolean(product.isIndigenous),
           isUnlisted: false,
         },
       ];
@@ -248,7 +254,12 @@ export default function RecordSale() {
                             {p.name} {p.size ? `(${p.size})` : ''}
                           </div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>
-                            {p.category} · <span style={{ color: 'var(--color-lime-dark)', fontWeight: 600 }}>{p.totalStock} {p.unit} in stock</span>
+                            {p.category} ·{' '}
+                            {p.isIndigenous ? (
+                              <span style={{ color: '#6d28d9', fontWeight: 700 }}>Indigenous ({p.unit || 'kg'}) · No stock limit</span>
+                            ) : (
+                              <span style={{ color: 'var(--color-lime-dark)', fontWeight: 600 }}>{p.totalStock} {p.unit} in stock</span>
+                            )}
                           </div>
                         </div>
                         <div style={{ fontWeight: 700, color: 'var(--color-lime-dark)', fontSize: '0.875rem' }}>{fmt(p.sellingPrice)}</div>
@@ -336,9 +347,17 @@ export default function RecordSale() {
                         </div>
                       ) : (
                         <>
-                          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{item.productName}</div>
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span>{item.productName}</span>
+                            {item.isIndigenous && (
+                              <span className="badge" style={{ fontSize: '0.65rem', background: '#ede9fe', color: '#6d28d9' }}>
+                                Indigenous
+                              </span>
+                            )}
+                          </div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)' }}>
-                            Stock: {item.maxStock} {item.unit} {item.productSku ? `· ${item.productSku}` : ''} · Saved Price: {fmt(item.originalSellingPrice)}
+                            {item.isIndigenous ? `Made in Shop (${item.unit})` : `Stock: ${item.maxStock} ${item.unit}`}{' '}
+                            {item.productSku ? `· ${item.productSku}` : ''} · Saved Rate: {fmt(item.originalSellingPrice)}/{item.unit}
                           </div>
                         </>
                       )}

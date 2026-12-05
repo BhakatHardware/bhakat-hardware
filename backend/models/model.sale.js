@@ -49,14 +49,20 @@ const saleSchema = new mongoose.Schema({
   saleDate: { type: Date, default: Date.now },
 }, { timestamps: true });
 
-// Auto-generate invoice number
+// Auto-generate unique invoice number
 saleSchema.pre('save', async function () {
   if (!this.invoiceNumber) {
-    const count = await mongoose.model('Sale').countDocuments();
+    const SaleModel = mongoose.model('Sale');
+    let count = await SaleModel.countDocuments();
     const date = new Date();
     const year = date.getFullYear().toString().slice(-2);
     const month = String(date.getMonth() + 1).padStart(2, '0');
-    this.invoiceNumber = `BH-${year}${month}-${String(count + 1).padStart(4, '0')}`;
+    let candidate = `BH-${year}${month}-${String(count + 1).padStart(4, '0')}`;
+    while (await SaleModel.exists({ invoiceNumber: candidate })) {
+      count++;
+      candidate = `BH-${year}${month}-${String(count + 1).padStart(4, '0')}`;
+    }
+    this.invoiceNumber = candidate;
   }
 });
 

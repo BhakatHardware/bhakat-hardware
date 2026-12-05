@@ -223,9 +223,10 @@ export default function PriceCheck() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <AnimatePresence>
               {filteredProducts.map((p) => {
+                const isIndigenous = Boolean(p.isIndigenous);
                 const stock = p.totalStock ?? 0;
-                const isOutOfStock = stock <= 0;
-                const isLowStock = stock > 0 && stock <= 5;
+                const isOutOfStock = !isIndigenous && stock <= 0;
+                const isLowStock = !isIndigenous && stock > 0 && stock <= 5;
 
                 return (
                   <motion.div
@@ -243,7 +244,9 @@ export default function PriceCheck() {
                       justifyContent: 'space-between',
                       gap: 16,
                       borderRadius: 12,
-                      borderLeft: isOutOfStock
+                      borderLeft: isIndigenous
+                        ? '5px solid #7c3aed'
+                        : isOutOfStock
                         ? '5px solid #ef4444'
                         : isLowStock
                         ? '5px solid #f59e0b'
@@ -338,9 +341,23 @@ export default function PriceCheck() {
                       {/* Quantity Left */}
                       <div style={{ minWidth: 100, textAlign: 'right' }}>
                         <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                          Stock Left
+                          {isIndigenous ? 'Type' : 'Stock Left'}
                         </div>
-                        {isOutOfStock ? (
+                        {isIndigenous ? (
+                          <span
+                            className="badge"
+                            style={{
+                              background: '#ede9fe',
+                              color: '#6d28d9',
+                              fontSize: '0.82rem',
+                              fontWeight: 700,
+                              padding: '4px 10px',
+                              marginTop: 2,
+                            }}
+                          >
+                            Indigenous ({p.unit || 'kg'})
+                          </span>
+                        ) : isOutOfStock ? (
                           <span
                             className="badge badge-red"
                             style={{

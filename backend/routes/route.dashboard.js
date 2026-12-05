@@ -10,16 +10,17 @@ const router = express.Router();
 // GET /api/dashboard — Full dashboard stats
 router.get('/', authMiddleware, async (req, res) => {
   try {
-    // Inventory stats
+    // Inventory stats (exclude Indigenous products from stock counts & low/out-of-stock alerts)
     const products = await Product.find({ isActive: true });
+    const stockedProducts = products.filter(p => !p.isIndigenous);
     const totalSKUs = products.length;
-    const totalStock = products.reduce((sum, p) => sum + p.totalStock, 0);
-    const lowStockItems = products.filter(p => p.totalStock <= 5).length;
-    const outOfStock = products.filter(p => p.totalStock === 0).length;
+    const totalStock = stockedProducts.reduce((sum, p) => sum + p.totalStock, 0);
+    const lowStockItems = stockedProducts.filter(p => p.totalStock <= 5).length;
+    const outOfStock = stockedProducts.filter(p => p.totalStock === 0).length;
 
     // Total inventory value (at purchase cost)
-    const inventoryValue = products.reduce((sum, p) => sum + (p.avgPurchasePrice * p.totalStock), 0);
-    const inventoryRetailValue = products.reduce((sum, p) => sum + (p.sellingPrice * p.totalStock), 0);
+    const inventoryValue = stockedProducts.reduce((sum, p) => sum + (p.avgPurchasePrice * p.totalStock), 0);
+    const inventoryRetailValue = stockedProducts.reduce((sum, p) => sum + (p.sellingPrice * p.totalStock), 0);
 
     // Sales stats
     const now = new Date();
