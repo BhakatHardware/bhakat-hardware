@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Plus, Edit2, Save, X, Package, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Plus, Edit2, Save, X, Package, TrendingUp, MapPin } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 import ImageUploadInput from '../../components/common/ImageUploadInput';
@@ -41,6 +41,7 @@ export default function ProductDetail() {
         subCategory: res.data.subCategory,
         size: res.data.size,
         unit: res.data.unit,
+        location: res.data.location || '',
         purchasePrice: res.data.purchasePrice ?? res.data.avgPurchasePrice ?? 0,
         sellingPrice: res.data.sellingPrice ?? 0,
         totalStock: res.data.totalStock ?? 0,
@@ -121,9 +122,14 @@ export default function ProductDetail() {
         )}
         <div style={{ flex: 1 }}>
           <h1 className="font-display" style={{ fontSize: '1.4rem', fontWeight: 800 }}>{product.name}</h1>
-          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+          <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="badge badge-blue" style={{ fontSize: '0.65rem' }}>{product.category}</span>
             <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--color-ash)' }}>{product.sku}</span>
+            {product.location && (
+              <span className="badge badge-gray" style={{ fontSize: '0.68rem', gap: 4 }}>
+                <MapPin size={11} color="var(--color-lime-dark)" /> {product.location}
+              </span>
+            )}
           </div>
         </div>
         <button onClick={() => setEditing(e => !e)} className={editing ? 'btn-outline' : 'btn-ghost'} style={{ gap: 6 }}>
@@ -175,6 +181,10 @@ export default function ProductDetail() {
               <select className="input-field" value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} required>
                 {UNITS.map(u => <option key={u} value={u} style={{ background: '#ffffff' }}>{u}</option>)}
               </select>
+            </div>
+            <div>
+              <label className="input-label">Location (Optional)</label>
+              <input className="input-field" placeholder="e.g., Rack A-2, Godown" value={editForm.location || ''} onChange={e => setEditForm(f => ({ ...f, location: e.target.value }))} />
             </div>
             <div>
               <label className="input-label">Purchase Price / Cost (₹)</label>

@@ -10,6 +10,7 @@ const productSchema = new mongoose.Schema({
   subCategory: { type: String, default: '' },
   size: { type: String, default: '' },           // e.g., "3/4 inch", "2mm"
   unit: { type: String, required: true, default: 'pcs', trim: true },        // pcs, kg, meter, bag, etc. (mandatory)
+  location: { type: String, default: '', trim: true }, // optional shelf/rack/godown location
   purchasePrice: { type: Number, default: 0 },   // purchase/cost price per unit (can change anytime)
   sellingPrice: { type: Number, default: 0 },    // selling price per unit
   totalStock: { type: Number, default: 0 },      // stock quantity in hand

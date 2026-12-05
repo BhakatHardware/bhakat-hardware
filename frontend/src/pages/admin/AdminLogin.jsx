@@ -49,7 +49,7 @@ export default function AdminLogin() {
             <label className="input-label">Admin Username</label>
             <div style={{ position: 'relative' }}>
               <User size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-ash)' }} />
-              <input className="input-field" style={{ paddingLeft: 38 }} type="text" placeholder="admin@123" value={username} onChange={e => setUsername(e.target.value)} required />
+              <input className="input-field" style={{ paddingLeft: 38 }} type="text" autoComplete="username" placeholder="admin@123" value={username} onChange={e => setUsername(e.target.value)} required />
             </div>
           </div>
 
@@ -57,7 +57,7 @@ export default function AdminLogin() {
             <label className="input-label">Admin Password</label>
             <div style={{ position: 'relative' }}>
               <Lock size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-ash)' }} />
-              <input className="input-field" style={{ paddingLeft: 38, paddingRight: 40 }} type={showPass ? 'text' : 'password'} placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} required />
+              <input className="input-field" style={{ paddingLeft: 38, paddingRight: 40 }} type={showPass ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} required />
               <button type="button" onClick={() => setShowPass(p => !p)} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-ash)' }}>
                 {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>

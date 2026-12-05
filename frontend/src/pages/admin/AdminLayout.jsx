@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Package, ShoppingCart, History,
   FolderKanban, Layers, LogOut, Menu, X, ExternalLink,
-  NotebookTabs, Tag, Cloud, Truck, PlusCircle
+  NotebookTabs, Tag, Cloud, Truck, PlusCircle, Wallet
 } from 'lucide-react';
 
 const NAV_SECTIONS = [
@@ -13,6 +13,7 @@ const NAV_SECTIONS = [
     title: 'Overview',
     items: [
       { icon: LayoutDashboard, label: 'Dashboard', to: '/admin', end: true },
+      { icon: Wallet, label: 'Daily Cashflow', to: '/admin/cashflow' },
       { icon: Tag, label: 'Price & Stock Check', to: '/admin/price-check' },
       { icon: Cloud, label: 'Cloud Sync', to: '/admin/sync' },
     ],

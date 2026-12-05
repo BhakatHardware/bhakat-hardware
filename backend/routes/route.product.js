@@ -18,6 +18,7 @@ router.get('/', authMiddleware, async (req, res) => {
         { name: { $regex: search, $options: 'i' } },
         { sku: { $regex: search, $options: 'i' } },
         { size: { $regex: search, $options: 'i' } },
+        { location: { $regex: search, $options: 'i' } },
       ];
     }
     if (lowStock === 'true') query.totalStock = { $lte: 5 };
@@ -50,7 +51,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
 router.post('/', authMiddleware, async (req, res) => {
   try {
     const {
-      name, category, subCategory, size, unit,
+      name, category, subCategory, size, unit, location,
       purchasePrice, sellingPrice, totalStock,
       description, imageUrl,
       // also handle legacy parameter names if passed
@@ -82,6 +83,7 @@ router.post('/', authMiddleware, async (req, res) => {
       subCategory: subCategory?.trim() || '',
       size: size?.trim() || '',
       unit: unit.trim(),
+      location: location?.trim() || '',
       purchasePrice: costPrice,
       sellingPrice: sellPrice,
       totalStock: isNaN(stockQty) ? 0 : Math.max(0, stockQty),
@@ -100,7 +102,7 @@ router.post('/', authMiddleware, async (req, res) => {
 router.put('/:id', authMiddleware, async (req, res) => {
   try {
     const {
-      name, category, subCategory, size, unit,
+      name, category, subCategory, size, unit, location,
       purchasePrice, sellingPrice, totalStock,
       description, imageUrl
     } = req.body;
@@ -118,6 +120,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     if (category !== undefined) product.category = category.trim() || 'General Hardware';
     if (subCategory !== undefined) product.subCategory = subCategory;
     if (size !== undefined) product.size = size;
+    if (location !== undefined) product.location = String(location).trim();
     if (purchasePrice !== undefined) product.purchasePrice = purchasePrice === '' ? 0 : Number(purchasePrice) || 0;
     if (sellingPrice !== undefined) product.sellingPrice = sellingPrice === '' ? 0 : Number(sellingPrice) || 0;
     if (totalStock !== undefined) product.totalStock = totalStock === '' ? 0 : Number(totalStock) || 0;

@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import {
   Cloud, RefreshCw, UploadCloud, DownloadCloud, CheckCircle2,
   AlertCircle, HardDrive, Wifi, Clock, Image as ImageIcon,
-  Package, ShoppingCart, NotebookTabs, Layers, FolderKanban, ShieldCheck, Truck
+  Package, ShoppingCart, NotebookTabs, Layers, FolderKanban, ShieldCheck, Truck, Wallet
 } from 'lucide-react';
 
 export default function CloudSync() {
@@ -327,6 +327,12 @@ export default function CloudSync() {
               <NotebookTabs size={14} /> Customer Ledger
             </div>
             <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-dark)' }}>{status?.counts?.debts ?? 0}</div>
+          </div>
+          <div style={{ padding: '12px 16px', background: 'var(--color-surface)', borderRadius: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', color: 'var(--color-ash)', marginBottom: 4 }}>
+              <Wallet size={14} /> Cashflow Entries
+            </div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-dark)' }}>{status?.counts?.cashflows ?? 0}</div>
           </div>
           <div style={{ padding: '12px 16px', background: 'var(--color-surface)', borderRadius: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', color: 'var(--color-ash)', marginBottom: 4 }}>

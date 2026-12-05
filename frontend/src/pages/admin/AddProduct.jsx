@@ -21,6 +21,7 @@ export default function AddProduct() {
     subCategory: '',
     size: '',
     unit: 'pcs',
+    location: '',
     purchasePrice: '',
     sellingPrice: '',
     totalStock: '',
@@ -97,6 +98,11 @@ export default function AddProduct() {
               <select className="input-field" value={form.unit} onChange={e => set('unit', e.target.value)} required>
                 {UNITS.map(u => <option key={u} value={u} style={{ background: '#ffffff' }}>{u}</option>)}
               </select>
+            </div>
+
+            <div>
+              <label className="input-label">Location (Optional)</label>
+              <input className="input-field" placeholder="e.g., Rack A-2, Godown, Shelf 3" value={form.location} onChange={e => set('location', e.target.value)} />
             </div>
 
             <div style={{ gridColumn: '1/-1' }}>

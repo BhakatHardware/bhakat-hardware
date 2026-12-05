@@ -54,6 +54,7 @@ export default function Dashboard() {
     category: 'General Hardware',
     unit: 'pcs',
     size: '',
+    location: '',
     purchasePrice: '',
     sellingPrice: '',
     totalStock: '',
@@ -74,6 +75,7 @@ export default function Dashboard() {
       category: 'General Hardware',
       unit: item.unit || 'pcs',
       size: '',
+      location: '',
       purchasePrice: '',
       sellingPrice: item.sellingPrice !== undefined ? String(item.sellingPrice) : '',
       totalStock: '',
@@ -90,6 +92,7 @@ export default function Dashboard() {
         category: recordForm.category,
         unit: recordForm.unit,
         size: recordForm.size,
+        location: recordForm.location,
         purchasePrice: recordForm.purchasePrice,
         sellingPrice: recordForm.sellingPrice,
         totalStock: recordForm.totalStock,
@@ -398,7 +401,7 @@ export default function Dashboard() {
                     onChange={(e) => setRecordForm({ ...recordForm, sellingPrice: e.target.value })}
                   />
                 </div>
-                <div style={{ gridColumn: '1/-1' }}>
+                <div>
                   <label className="input-label">Remaining Stock in Shop (Optional)</label>
                   <input
                     className="input-field"
@@ -407,6 +410,15 @@ export default function Dashboard() {
                     placeholder="0"
                     value={recordForm.totalStock}
                     onChange={(e) => setRecordForm({ ...recordForm, totalStock: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Location (Optional)</label>
+                  <input
+                    className="input-field"
+                    placeholder="e.g., Rack A-2, Godown"
+                    value={recordForm.location}
+                    onChange={(e) => setRecordForm({ ...recordForm, location: e.target.value })}
                   />
                 </div>
               </div>

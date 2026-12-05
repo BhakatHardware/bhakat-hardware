@@ -34,6 +34,7 @@ export default function RecordPurchase() {
     category: 'General Hardware',
     unit: 'pcs',
     size: '',
+    location: '',
     purchasePrice: '',
     sellingPrice: '',
   });
@@ -105,6 +106,7 @@ export default function RecordPurchase() {
         category: quickProd.category,
         unit: quickProd.unit,
         size: quickProd.size,
+        location: quickProd.location,
         purchasePrice: Number(quickProd.purchasePrice || 0),
         sellingPrice: Number(quickProd.sellingPrice || 0),
         totalStock: 0, // Will be added by this purchase!
@@ -113,7 +115,7 @@ export default function RecordPurchase() {
       setProducts((prev) => [created, ...prev]);
       addItem(created);
       setQuickAddOpen(false);
-      setQuickProd({ name: '', category: 'General Hardware', unit: 'pcs', size: '', purchasePrice: '', sellingPrice: '' });
+      setQuickProd({ name: '', category: 'General Hardware', unit: 'pcs', size: '', location: '', purchasePrice: '', sellingPrice: '' });
       toast.success(`"${created.name}" created & added to purchase!`);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to create product.');
@@ -476,6 +478,10 @@ export default function RecordPurchase() {
                 <div>
                   <label className="input-label">Selling Price (₹)</label>
                   <input className="input-field" type="number" min="0" step="0.01" placeholder="0" value={quickProd.sellingPrice} onChange={(e) => setQuickProd({ ...quickProd, sellingPrice: e.target.value })} />
+                </div>
+                <div style={{ gridColumn: '1/-1' }}>
+                  <label className="input-label">Location (Optional)</label>
+                  <input className="input-field" placeholder="e.g., Rack A-2, Godown, Shelf 3" value={quickProd.location} onChange={(e) => setQuickProd({ ...quickProd, location: e.target.value })} />
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>

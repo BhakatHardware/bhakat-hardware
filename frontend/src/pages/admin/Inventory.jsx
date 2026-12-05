@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Plus, Search, AlertTriangle, Package, Filter, MoreVertical, Edit, Trash2 } from 'lucide-react';
+import { Plus, Search, Package, MoreVertical, Edit, Trash2, MapPin } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 
@@ -75,7 +75,7 @@ export default function Inventory() {
       <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: '1 1 250px' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-ash)' }} />
-          <input className="input-field" style={{ paddingLeft: 38 }} placeholder="Search products..." value={search} onChange={e => setSearch(e.target.value)} />
+          <input className="input-field" style={{ paddingLeft: 38 }} placeholder="Search products, SKU, size, location..." value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <select className="input-field" style={{ flex: '0 1 200px' }} value={category} onChange={e => setCategory(e.target.value)}>
           {CATEGORIES.map(c => <option key={c} value={c} style={{ background: '#ffffff' }}>{c}</option>)}
@@ -156,6 +156,11 @@ export default function Inventory() {
                       )}
                       <div>
                         <Link to={`/admin/inventory/${p._id}`} style={{ color: 'var(--color-dark)', textDecoration: 'none', fontWeight: 600, fontSize: '0.875rem' }}>{p.name}</Link>
+                        {p.location && (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', color: 'var(--color-lime-dark)', fontWeight: 600, marginLeft: 8, background: 'rgba(101,163,13,0.1)', padding: '1px 7px', borderRadius: 999 }}>
+                            <MapPin size={10} /> {p.location}
+                          </div>
+                        )}
                         {p.description && <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginTop: 2 }}>{p.description.slice(0, 50)}{p.description.length > 50 ? '...' : ''}</div>}
                       </div>
                     </div>

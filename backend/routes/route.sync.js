@@ -10,6 +10,7 @@ import Product from '../models/model.product.js';
 import Purchase from '../models/model.purchase.js';
 import Sale from '../models/model.sale.js';
 import Debt from '../models/model.debt.js';
+import Cashflow from '../models/model.cashflow.js';
 import Material from '../models/model.material.js';
 import Project from '../models/model.project.js';
 
@@ -18,6 +19,7 @@ const SYNC_COLLECTIONS = [
   { model: Purchase, col: 'purchases' },
   { model: Sale, col: 'sales' },
   { model: Debt, col: 'debts' },
+  { model: Cashflow, col: 'cashflows' },
   { model: Material, col: 'materials' },
   { model: Project, col: 'projects' },
 ];
@@ -82,11 +84,12 @@ async function withCloudConnection(callback) {
 // 1. GET /api/sync/status — Current database & sync status
 router.get('/status', authMiddleware, async (req, res) => {
   try {
-    const [products, purchases, sales, debts, materials, projects] = await Promise.all([
+    const [products, purchases, sales, debts, cashflows, materials, projects] = await Promise.all([
       Product.countDocuments(),
       Purchase.countDocuments(),
       Sale.countDocuments(),
       Debt.countDocuments(),
+      Cashflow.countDocuments(),
       Material.countDocuments(),
       Project.countDocuments(),
     ]);
@@ -104,7 +107,7 @@ router.get('/status', authMiddleware, async (req, res) => {
     res.json({
       isLocal: (process.env.MONGO_URI || '').includes('127.0.0.1') || (process.env.MONGO_URI || '').includes('localhost'),
       hasCloudConfig: !!process.env.CLOUD_MONGO_URI,
-      counts: { products, purchases, sales, debts, materials, projects },
+      counts: { products, purchases, sales, debts, cashflows, materials, projects },
       pendingImages,
       lastSyncedAt: meta.lastSyncedAt,
       lastAction: meta.lastAction,

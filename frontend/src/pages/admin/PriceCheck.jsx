@@ -3,7 +3,7 @@ import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Search, X, Tag, Package, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Search, X, Tag, Package, AlertCircle, CheckCircle2, RefreshCw, MapPin } from 'lucide-react';
 import { getImageUrl, handleImageError } from '../../utils/imageHelper';
 import { useImageModal } from '../../context/ImageModalContext';
 
@@ -51,8 +51,9 @@ export default function PriceCheck() {
     const nameMatch = item.name?.toLowerCase().includes(query);
     const skuMatch = item.sku?.toLowerCase().includes(query);
     const sizeMatch = item.size?.toLowerCase().includes(query);
+    const locationMatch = item.location?.toLowerCase().includes(query);
 
-    return nameMatch || skuMatch || sizeMatch;
+    return nameMatch || skuMatch || sizeMatch || locationMatch;
   });
 
   const clearSearch = () => {
@@ -304,8 +305,13 @@ export default function PriceCheck() {
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginTop: 4 }}>
-                        Category: {p.category} {p.sku ? `• SKU: ${p.sku}` : ''}
+                      <div style={{ fontSize: '0.75rem', color: 'var(--color-ash)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span>Category: {p.category} {p.sku ? `• SKU: ${p.sku}` : ''}</span>
+                        {p.location && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--color-lime-dark)', fontWeight: 700, background: 'rgba(101,163,13,0.1)', padding: '1px 8px', borderRadius: 999 }}>
+                            <MapPin size={11} /> {p.location}
+                          </span>
+                        )}
                       </div>
                     </div>
 

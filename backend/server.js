@@ -17,6 +17,7 @@ import uploadRoutes from './routes/route.upload.js';
 import debtRoutes from './routes/route.debt.js';
 import syncRoutes from './routes/route.sync.js';
 import printerRoutes from './routes/route.printer.js';
+import cashflowRoutes from './routes/route.cashflow.js';
 
 dotenv.config();
 
@@ -49,6 +50,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/debts', debtRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api/printer', printerRoutes);
+app.use('/api/cashflow', cashflowRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

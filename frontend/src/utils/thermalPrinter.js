@@ -9,13 +9,14 @@ import axios from 'axios';
  * 2. Fallback: Chrome WebUSB (navigator.usb -> USB Printer OUT endpoint)
  */
 
-const SETTINGS_KEY = 'bh_printer_settings_usb_v1';
+const SETTINGS_KEY = 'bh_printer_settings_usb_v2';
 
 export const DEFAULT_PRINTER_SETTINGS = {
   shopName: 'BHAKAT HARDWARE',
-  tagline: 'Building Materials & General Hardware',
-  address: 'Midnapore, West Bengal',
+  tagline: 'Hardware & Building Materials',
+  address: 'Jamunabali, Abash, Midnapore - 721102',
   phone: '+91 91537 60277',
+  gstin: '19AMNPB6339A1Z7',
   footer: 'Thank you for your business! Visit Again.',
   paperWidth: '80mm', // '80mm' (48 chars - ATPOS HL-300) or '58mm' (32 chars)
   usbPrinterName: 'auto', // 'auto' or exact Windows USB printer name
@@ -192,15 +193,19 @@ function appendStoreHeader(b, settings) {
     .line(settings.shopName || 'BHAKAT HARDWARE')
     .size('normal')
     .bold(false);
-  if (settings.tagline) b.line(settings.tagline);
-  if (settings.address) b.line(settings.address);
+  if (settings.tagline) b.wrapText(settings.tagline);
+  if (settings.address) b.wrapText(settings.address);
   if (settings.phone) b.line(`Ph: ${settings.phone}`);
+  if (settings.gstin) b.bold(true).line(`GSTIN: ${String(settings.gstin).toUpperCase()}`).bold(false);
   b.hr('=');
 }
 
 export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
+
+  b.align('center').bold(true).line('RETAIL BILL / CASH MEMO').bold(false);
+  b.hr('-');
 
   b.align('left');
   b.row(`Bill No: ${sale.invoiceNumber || 'N/A'}`, fmtDate(sale.saleDate || sale.createdAt));
@@ -211,19 +216,23 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   b.bold(true).tableRow('Item', 'Qty', 'Rate', 'Amount').bold(false);
   b.hr('-');
 
+  let totalQty = 0;
   (sale.items || []).forEach((item, idx) => {
     const qty = Number(item.quantity || 0);
+    totalQty += qty;
     const rate = Number(item.sellingPrice || 0);
     const total = Number(item.totalRevenue ?? qty * rate);
     b.tableRow(`${idx + 1}. ${item.productName}`, String(qty), fmtNum(rate), fmtNum(total));
   });
 
   b.hr('-');
+  b.row(`Items: ${(sale.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+  b.hr('=');
   b.bold(true).size('tall');
   b.row('GRAND TOTAL:', fmtRs(sale.totalAmount));
   b.size('normal').bold(false);
+  b.hr('=');
 
-  b.hr('-');
   b.row('Payment Mode:', `${sale.paymentMode || 'Cash'} (${sale.paymentStatus || 'Paid'})`);
   if (Number(sale.amountPaid) > 0 && Number(sale.amountDue) > 0) {
     b.row('Amount Paid:', fmtRs(sale.amountPaid));
@@ -235,7 +244,7 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
     b.hr('-').wrapText(`Note: ${sale.note}`);
   }
 
-  b.hr('=');
+  b.hr('-');
   b.align('center');
   if (settings.footer) b.wrapText(settings.footer);
   b.line('Bhakat Hardware POS');
@@ -354,6 +363,47 @@ export function buildPurchaseEscPosBytes(purchase, settings = getPrinterSettings
   b.hr('=');
   b.feed(4).cut();
 
+  return b.build();
+}
+
+export function buildCashflowEscPosBytes(cashflowData, settings = getPrinterSettings()) {
+  const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
+  appendStoreHeader(b, settings);
+
+  const summary = cashflowData?.summary || {};
+  const entries = cashflowData?.entries || [];
+  const dateLabel = cashflowData?.dateLabel || fmtDate(new Date());
+
+  b.align('center').bold(true).line('DAILY CASHFLOW SUMMARY').bold(false);
+  b.line(toAscii(dateLabel));
+  b.hr('-');
+
+  b.align('left');
+  b.row('Cash In (+):', fmtRs(summary.cashIn || 0));
+  b.row('Cash Deposit (+):', fmtRs(summary.cashDeposit || 0));
+  b.row('Cash Out (-):', fmtRs(summary.cashOut || 0));
+  b.row('Cash Withdraw (-):', fmtRs(summary.cashWithdraw || 0));
+  b.hr('=');
+
+  b.bold(true).size('tall');
+  b.row('NET CASH BAL:', fmtRs(summary.netBalance || 0));
+  b.size('normal').bold(false);
+
+  if (Number(summary.nonCashSales) > 0) {
+    b.row('UPI / Non-Cash Sales:', fmtRs(summary.nonCashSales));
+  }
+
+  if (entries.length > 0) {
+    b.hr('-');
+    b.bold(true).line('Entries:').bold(false);
+    entries.slice(0, 30).forEach((e) => {
+      const sign = e.direction === 'in' ? '+' : '-';
+      b.row(`[${e.type}] ${e.title}`, `${sign}${fmtRs(e.amount)}`);
+    });
+  }
+
+  b.hr('=');
+  b.feed(4).cut();
   return b.build();
 }
 

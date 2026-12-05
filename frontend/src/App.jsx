@@ -21,6 +21,7 @@ import RecordSale from './pages/admin/RecordSale';
 import SalesHistory from './pages/admin/SalesHistory';
 import Purchases from './pages/admin/Purchases';
 import RecordPurchase from './pages/admin/RecordPurchase';
+import DailyCashflow from './pages/admin/DailyCashflow';
 import ManageProjects from './pages/admin/ManageProjects';
 import ManageMaterials from './pages/admin/ManageMaterials';
 import ManageDebts from './pages/admin/ManageDebts';
@@ -88,6 +89,7 @@ function App() {
             {/* Admin Protected Routes */}
             <Route path="/admin" element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
               <Route index element={<Dashboard />} />
+              <Route path="cashflow" element={<DailyCashflow />} />
               <Route path="sync" element={<CloudSync />} />
               <Route path="price-check" element={<PriceCheck />} />
               <Route path="inventory" element={<Inventory />} />

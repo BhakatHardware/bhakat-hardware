@@ -11,6 +11,7 @@ import {
   buildLedgerEscPosBytes,
   buildAllLedgerSummaryEscPosBytes,
   buildPurchaseEscPosBytes,
+  buildCashflowEscPosBytes,
   buildTestEscPosBytes,
   fetchUsbPrinters,
   printDirectUsb,
@@ -69,6 +70,7 @@ export function ThermalPrintModal({
     if (type === 'ledger') return buildLedgerEscPosBytes(data, settings);
     if (type === 'ledger_all') return buildAllLedgerSummaryEscPosBytes(data, settings);
     if (type === 'purchase') return buildPurchaseEscPosBytes(data, settings);
+    if (type === 'cashflow') return buildCashflowEscPosBytes(data, settings);
     return buildSaleEscPosBytes(data, settings);
   };
 
@@ -112,6 +114,8 @@ export function ThermalPrintModal({
       ? 'Print Market Dues Summary'
       : type === 'purchase'
       ? 'Print Purchase Voucher'
+      : type === 'cashflow'
+      ? 'Print Daily Cashflow Summary'
       : 'Print Bill (USB Direct)');
 
   const renderReceiptContent = () => {
@@ -209,6 +213,42 @@ export function ThermalPrintModal({
       );
     }
 
+    if (type === 'cashflow') {
+      const summary = data.summary || {};
+      const entries = data.entries || [];
+      return (
+        <>
+          <div className="center bold" style={{ marginBottom: 2 }}>DAILY CASHFLOW SUMMARY</div>
+          <div className="center small" style={{ marginBottom: 4 }}>{data.dateLabel || fmtDate(new Date())}</div>
+          <div className="hr-dashed" />
+          <div className="flex-row small"><span>Cash In (+):</span><span className="bold">{fmt(summary.cashIn || 0)}</span></div>
+          <div className="flex-row small"><span>Cash Deposit (+):</span><span className="bold">{fmt(summary.cashDeposit || 0)}</span></div>
+          <div className="flex-row small"><span>Cash Out (-):</span><span className="bold">{fmt(summary.cashOut || 0)}</span></div>
+          <div className="flex-row small"><span>Cash Withdraw (-):</span><span className="bold">{fmt(summary.cashWithdraw || 0)}</span></div>
+          <div className="hr-solid" />
+          <div className="flex-row grand-total">
+            <span>NET CASH BAL:</span>
+            <span>{fmt(summary.netBalance || 0)}</span>
+          </div>
+          {Number(summary.nonCashSales) > 0 && (
+            <div className="flex-row small"><span>UPI / Non-Cash Sales:</span><span>{fmt(summary.nonCashSales)}</span></div>
+          )}
+          {entries.length > 0 && (
+            <>
+              <div className="hr-dashed" />
+              <div className="bold small" style={{ marginBottom: 3 }}>Entries ({entries.length}):</div>
+              {entries.slice(0, 25).map((e, idx) => (
+                <div key={e._id || idx} className="flex-row small" style={{ marginBottom: 2 }}>
+                  <span style={{ paddingRight: 6 }}>{e.type}: {e.title}</span>
+                  <span className="bold">{e.direction === 'in' ? '+' : '-'}{fmt(e.amount)}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </>
+      );
+    }
+
     if (type === 'purchase') {
       return (
         <>
@@ -257,8 +297,11 @@ export function ThermalPrintModal({
     }
 
     // Default: 'sale'
+    const totalQty = (data.items || []).reduce((s, it) => s + Number(it.quantity || 0), 0);
     return (
       <>
+        <div className="center bold" style={{ letterSpacing: '0.5px', marginBottom: 4 }}>RETAIL BILL / CASH MEMO</div>
+        <div className="hr-dashed" />
         <div className="flex-row"><span>Bill No:</span><span className="bold">{data.invoiceNumber || 'N/A'}</span></div>
         <div className="flex-row"><span>Date:</span><span>{fmtDate(data.saleDate || data.createdAt)}</span></div>
         <div><b>Customer:</b> {data.customerName || 'Walk-in Customer'}</div>
@@ -284,12 +327,17 @@ export function ThermalPrintModal({
             ))}
           </tbody>
         </table>
+        <div className="hr-dashed" />
+        <div className="flex-row small">
+          <span>Items: {(data.items || []).length}</span>
+          <span>Total Qty: {totalQty}</span>
+        </div>
         <div className="hr-solid" />
         <div className="flex-row grand-total">
           <span>GRAND TOTAL:</span>
           <span>{fmt(data.totalAmount)}</span>
         </div>
-        <div className="hr-dashed" />
+        <div className="hr-solid" />
         <div className="flex-row small"><span>Payment:</span><span>{data.paymentMode || 'Cash'} ({data.paymentStatus || 'Paid'})</span></div>
         {Number(data.amountPaid) > 0 && Number(data.amountDue) > 0 && (
           <div className="flex-row small"><span>Amount Paid:</span><span>{fmt(data.amountPaid)}</span></div>
@@ -444,14 +492,15 @@ export function ThermalPrintModal({
                 >
                   <div>
                     <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: 15, fontWeight: 800 }}>
+                      <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '0.6px' }}>
                         {settings.shopName}
                       </div>
-                      {settings.tagline && <div style={{ fontSize: 10.5 }}>{settings.tagline}</div>}
-                      {settings.address && <div style={{ fontSize: 10.5 }}>{settings.address}</div>}
+                      {settings.tagline && <div style={{ fontSize: 10.5, marginTop: 1 }}>{settings.tagline}</div>}
+                      {settings.address && <div style={{ fontSize: 10.5, marginTop: 1 }}>{settings.address}</div>}
                       {settings.phone && <div style={{ fontSize: 10.5 }}>Ph: {settings.phone}</div>}
+                      {settings.gstin && <div style={{ fontSize: 10.5, fontWeight: 700, marginTop: 2 }}>GSTIN: {String(settings.gstin).toUpperCase()}</div>}
                     </div>
-                    <div style={{ borderTop: '1.5px solid #000', margin: '6px 0' }} />
+                    <div style={{ borderTop: '1.5px solid #000', borderBottom: '1px solid #000', height: 3, margin: '6px 0' }} />
 
                     <div className="receipt-body-preview">
                       {renderReceiptContent()}
@@ -600,22 +649,41 @@ export function ThermalPrintModal({
                         </select>
                       </div>
 
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <div>
+                          <label className="input-label">Shop Name</label>
+                          <input
+                            className="input-field"
+                            value={settings.shopName}
+                            onChange={(e) => setSettings({ ...settings, shopName: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label className="input-label">GSTIN</label>
+                          <input
+                            className="input-field"
+                            value={settings.gstin || ''}
+                            onChange={(e) => setSettings({ ...settings, gstin: e.target.value.toUpperCase() })}
+                          />
+                        </div>
+                      </div>
+
                       <div>
-                        <label className="input-label">Shop Name</label>
+                        <label className="input-label">Address</label>
                         <input
                           className="input-field"
-                          value={settings.shopName}
-                          onChange={(e) => setSettings({ ...settings, shopName: e.target.value })}
+                          value={settings.address}
+                          onChange={(e) => setSettings({ ...settings, address: e.target.value })}
                         />
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                         <div>
-                          <label className="input-label">Address</label>
+                          <label className="input-label">Tagline</label>
                           <input
                             className="input-field"
-                            value={settings.address}
-                            onChange={(e) => setSettings({ ...settings, address: e.target.value })}
+                            value={settings.tagline || ''}
+                            onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
                           />
                         </div>
                         <div>
