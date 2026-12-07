@@ -98,7 +98,7 @@ class EscPosBuilder {
   constructor(charsPerLine = 48, autoCut = true) {
     this.charsPerLine = charsPerLine;
     this.autoCut = autoCut;
-    this.bytes = [ESC, 0x40]; // ESC @ -> Initialize printer
+    this.bytes = [ESC, 0x40, ESC, 0x33, 34]; // ESC @ Init + comfortable 34-dot line spacing
   }
 
   raw(arr) {
@@ -136,13 +136,42 @@ class EscPosBuilder {
     return this.line(char.repeat(this.charsPerLine));
   }
 
+  section(title) {
+    return this.line().bold(true).wrapText(title).bold(false);
+  }
+
   row(left, right) {
-    const l = toAscii(left);
-    const r = toAscii(right);
-    const maxLeft = Math.max(4, this.charsPerLine - r.length - 1);
-    const trimmedLeft = l.length > maxLeft ? l.slice(0, maxLeft) : l;
-    const spaces = Math.max(1, this.charsPerLine - trimmedLeft.length - r.length);
-    return this.line(`${trimmedLeft}${' '.repeat(spaces)}${r}`);
+    const l = toAscii(left).trim();
+    const r = toAscii(right).trim();
+    if (l.length + 1 + r.length <= this.charsPerLine) {
+      const spaces = this.charsPerLine - l.length - r.length;
+      return this.line(`${l}${' '.repeat(spaces)}${r}`);
+    }
+
+    const words = l.split(/\s+/);
+    let current = '';
+    const wrapped = [];
+    for (const w of words) {
+      const candidate = current ? `${current} ${w}` : w;
+      if (candidate.length <= this.charsPerLine) {
+        current = candidate;
+      } else {
+        if (current) wrapped.push(current);
+        current = w.length > this.charsPerLine ? w.slice(0, this.charsPerLine) : w;
+      }
+    }
+    if (current) wrapped.push(current);
+
+    for (let i = 0; i < wrapped.length - 1; i++) {
+      this.line(wrapped[i]);
+    }
+    const last = wrapped[wrapped.length - 1] || '';
+    if (last.length + 1 + r.length <= this.charsPerLine) {
+      const spaces = this.charsPerLine - last.length - r.length;
+      return this.line(`${last}${' '.repeat(spaces)}${r}`);
+    }
+    if (last) this.line(last);
+    return this.line(`${' '.repeat(Math.max(0, this.charsPerLine - r.length))}${r}`);
   }
 
   tableRow(name, qty, rate, amt) {
@@ -160,7 +189,13 @@ class EscPosBuilder {
     const amtW = 9;
 
     const cleanName = toAscii(name).trim();
-    const firstChunk = cleanName.slice(0, nameW);
+    let splitAt = nameW;
+    if (cleanName.length > nameW) {
+      const lastSpace = cleanName.lastIndexOf(' ', nameW);
+      if (lastSpace > 5) splitAt = lastSpace;
+    }
+
+    const firstChunk = cleanName.slice(0, splitAt).trimEnd();
     const line1 =
       padRight(firstChunk, nameW) +
       ' ' +
@@ -170,13 +205,36 @@ class EscPosBuilder {
       ' ' +
       padLeft(amt, amtW);
     this.line(line1);
-    if (cleanName.length > nameW) {
-      const wrapWidth = this.charsPerLine - 2;
-      let rest = cleanName.slice(nameW).trim();
+
+    if (cleanName.length > splitAt) {
+      const wrapWidth = this.charsPerLine - 3;
+      let rest = cleanName.slice(splitAt).trim();
       while (rest.length > 0) {
-        this.line('  ' + rest.slice(0, wrapWidth));
-        rest = rest.slice(wrapWidth).trim();
+        let cut = wrapWidth;
+        if (rest.length > wrapWidth) {
+          const sp = rest.lastIndexOf(' ', wrapWidth);
+          if (sp > 4) cut = sp;
+        }
+        this.line('   ' + rest.slice(0, cut).trimEnd());
+        rest = rest.slice(cut).trim();
       }
+    }
+    return this;
+  }
+
+  subLine(text) {
+    const clean = toAscii(text).trim();
+    if (!clean) return this;
+    const wrapWidth = this.charsPerLine - 3;
+    let rest = clean;
+    while (rest.length > 0) {
+      let cut = wrapWidth;
+      if (rest.length > wrapWidth) {
+        const sp = rest.lastIndexOf(' ', wrapWidth);
+        if (sp > 4) cut = sp;
+      }
+      this.line('   ' + rest.slice(0, cut).trimEnd());
+      rest = rest.slice(cut).trim();
     }
     return this;
   }
@@ -237,21 +295,26 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
 
-  b.align('center').bold(true).line('RETAIL BILL / CASH MEMO').bold(false);
-  b.hr('-');
+  const hasGst =
+    Number(sale.totalGstAmount) > 0 ||
+    (sale.items || []).some((it) => it.gstIncluded && Number(it.gstRate) > 0);
+  b.align('center')
+    .bold(true)
+    .line(hasGst ? 'TAX INVOICE / CASH MEMO' : 'RETAIL BILL / CASH MEMO')
+    .bold(false);
 
   b.align('left');
   if (b.charsPerLine < 40) {
-    b.line(`Bill#: ${sale.invoiceNumber || 'N/A'}`);
-    b.line(`Date : ${fmtDate(sale.saleDate || sale.createdAt)}`);
+    b.line(`Bill No : ${sale.invoiceNumber || 'N/A'}`);
+    b.line(`Date    : ${fmtDate(sale.saleDate || sale.createdAt)}`);
   } else {
-    b.row(`Bill#: ${sale.invoiceNumber || 'N/A'}`, fmtDate(sale.saleDate || sale.createdAt));
+    b.row(`Bill No: ${sale.invoiceNumber || 'N/A'}`, fmtDate(sale.saleDate || sale.createdAt));
   }
-  b.line(`Customer: ${toAscii(sale.customerName || 'Walk-in Customer')}`);
+  b.bold(true).line(`Customer: ${toAscii(sale.customerName || 'Walk-in Customer')}`).bold(false);
   if (sale.customerPhone) b.line(`Mobile  : ${toAscii(sale.customerPhone)}`);
-  b.hr('-');
+  b.line();
 
-  b.bold(true).tableRow('Item', 'Qty', 'Rate', 'Amount').bold(false);
+  b.bold(true).tableRow('Item Description', 'Qty', 'Rate', 'Amount').bold(false);
   b.hr('-');
 
   let totalQty = 0;
@@ -265,61 +328,173 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
     const total = Number(item.totalRevenue ?? qty * rate);
     const gstRate = item.gstIncluded ? Number(item.gstRate || 0) : 0;
 
+    let itemTaxable = total;
+    let itemGst = 0;
     if (gstRate > 0) {
-      const taxable = item.taxableAmount !== undefined ? Number(item.taxableAmount) : Number((total / (1 + gstRate / 100)).toFixed(2));
-      const gst = item.gstAmount !== undefined ? Number(item.gstAmount) : Number((total - taxable).toFixed(2));
-      totalTaxable += taxable;
-      totalGst += gst;
+      itemTaxable =
+        item.taxableAmount !== undefined
+          ? Number(item.taxableAmount)
+          : Number((total / (1 + gstRate / 100)).toFixed(2));
+      itemGst =
+        item.gstAmount !== undefined
+          ? Number(item.gstAmount)
+          : Number((total - itemTaxable).toFixed(2));
+      totalTaxable += itemTaxable;
+      totalGst += itemGst;
     } else {
       totalTaxable += total;
     }
 
-    const parts = [`${idx + 1}. ${item.productName}`];
-    if (item.dimensionNote) parts.push(`(${item.dimensionNote})`);
-    if (gstRate > 0) parts.push(`[${gstRate}% GST]`);
-    const label = parts.join(' ');
     const qtyLabel = item.unit ? `${fmtNum(qty)} ${item.unit}` : fmtNum(qty);
-    b.tableRow(label, qtyLabel, fmtNum(rate), fmtNum(total));
+    b.tableRow(`${idx + 1}. ${item.productName}`, qtyLabel, fmtNum(rate), fmtNum(total));
+
+    if (item.dimensionNote) {
+      b.subLine(`Size/Spec: ${item.dimensionNote}`);
+    }
+    if (gstRate > 0) {
+      b.subLine(`Incl. ${gstRate}% GST (Taxable ${fmtNum(itemTaxable)} + Tax ${fmtNum(itemGst)})`);
+    }
+    if (item.isReplacement) {
+      b.subLine('Replacement Item (Issued in Exchange)');
+    }
+    if (Number(item.returnedQuantity) > 0) {
+      const retQty = Number(item.returnedQuantity);
+      const retVal = Number((retQty * rate).toFixed(2));
+      b.subLine(
+        `Returned Qty: ${fmtNum(retQty)} ${item.unit || ''}`.trim() + ` (Val: ${fmtRs(retVal)})`
+      );
+    }
   });
 
   const finalGst = Number((sale.totalGstAmount ?? totalGst).toFixed(2));
   const finalTaxable = Number((sale.totalTaxableAmount && finalGst > 0 ? sale.totalTaxableAmount : totalTaxable).toFixed(2));
+  const grossSubtotal = Number(sale.subtotal ?? Number(sale.totalAmount || 0) + Number(sale.discount || 0));
+  const discountAmt = Number(sale.discount || 0);
+  const billTotal = Number(sale.totalAmount || 0);
+  const appliedCredit = Number(sale.appliedStoreCredit || 0);
+  const netPayable = Number(Math.max(0, billTotal - appliedCredit).toFixed(2));
 
   b.hr('-');
-  b.row(`Items: ${(sale.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+  b.row(`Total Items: ${(sale.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+
+  if (discountAmt > 0 || appliedCredit > 0 || finalGst > 0) {
+    b.row('Gross Subtotal:', fmtRs(grossSubtotal));
+  }
+  if (discountAmt > 0) {
+    b.row('Less Discount:', `-${fmtRs(discountAmt)}`);
+  }
 
   if (finalGst > 0) {
     const cgst = Number((finalGst / 2).toFixed(2));
     const sgst = Number((finalGst - cgst).toFixed(2));
-    b.hr('-');
-    b.bold(true).line('GST BREAKUP (INCLUDED IN RATE)').bold(false);
+    b.section('GST TAX BREAKUP (INCL. IN RATE)');
     b.row('Taxable Value:', fmtRs(finalTaxable));
-    b.row('CGST (Incl.):', fmtRs(cgst));
-    b.row('SGST (Incl.):', fmtRs(sgst));
+    b.row('CGST (Included):', fmtRs(cgst));
+    b.row('SGST (Included):', fmtRs(sgst));
     b.row('Total GST Included:', fmtRs(finalGst));
   }
 
-  b.hr('=');
-  b.bold(true).size('tall');
-  b.row(finalGst > 0 ? 'TOTAL (INCL GST):' : 'GRAND TOTAL:', fmtRs(sale.totalAmount));
-  b.size('normal').bold(false);
+  if (appliedCredit > 0) {
+    b.line();
+    b.row('Bill Total:', fmtRs(billTotal));
+    b.row(`Less Credit (${sale.appliedCreditInvoice || 'Old Bill'}):`, `-${fmtRs(appliedCredit)}`);
+    b.bold(true).size('tall');
+    b.row('NET PAYABLE:', fmtRs(netPayable));
+    b.size('normal').bold(false);
+  } else {
+    b.line();
+    b.bold(true).size('tall');
+    b.row(finalGst > 0 ? 'TOTAL (INCL. GST):' : 'GRAND TOTAL:', fmtRs(billTotal));
+    b.size('normal').bold(false);
+  }
   b.hr('=');
 
-  b.row('Payment Mode:', `${sale.paymentMode || 'Cash'} (${sale.paymentStatus || 'Paid'})`);
-  if (Number(sale.amountPaid) > 0 && Number(sale.amountDue) > 0) {
-    b.row('Amount Paid:', fmtRs(sale.amountPaid));
+  const dueAmt = Number(sale.amountDue || 0);
+  const payableCust = Number(sale.amountPayableToCustomer || 0);
+  const storeCredit = Number(sale.storeCreditBalance || 0);
+  const isPayLater = Boolean(sale.payLater) || sale.paymentStatus === 'Pending' || dueAmt > 0;
+  const statusDesc =
+    sale.paymentStatus === 'Pending' && isPayLater
+      ? 'Pay Later (Pending)'
+      : sale.paymentStatus === 'Partial'
+      ? 'Partial Payment'
+      : sale.paymentStatus || 'Paid in Full';
+  const paidAmt =
+    sale.amountPaid !== undefined
+      ? Number(sale.amountPaid)
+      : sale.paymentStatus === 'Pending'
+      ? 0
+      : netPayable;
+
+  b.bold(true).line('PAYMENT & BALANCE DETAILS').bold(false);
+  b.row('Payment Mode:', sale.paymentMode || 'Cash');
+  b.row('Payment Status:', statusDesc);
+  b.row('Amount Paid:', fmtRs(paidAmt));
+
+  if (dueAmt > 0) {
+    b.bold(true).row('Customer Due (Pay Later):', fmtRs(dueAmt)).bold(false);
+    b.subLine('Remaining due on customer account. Please settle later.');
+  } else if (sale.payLater && sale.paymentStatus === 'Pending') {
+    b.bold(true).row('Customer Due (Pay Later):', fmtRs(netPayable)).bold(false);
+    b.subLine('Full bill amount pending on customer account.');
   }
-  if (Number(sale.amountDue) > 0) {
-    b.bold(true).row('BALANCE DUE:', fmtRs(sale.amountDue)).bold(false);
+  if (payableCust > 0) {
+    b.bold(true).row('Payable to Customer:', fmtRs(payableCust)).bold(false);
+    b.subLine('Change / balance owed by shop to customer.');
+  }
+  if (storeCredit > 0) {
+    b.bold(true).row('Store Credit Balance:', fmtRs(storeCredit)).bold(false);
+    b.subLine(
+      `Credit held in ${sale.customerName || 'Customer'}'s name (No cash refund). Show this bill on next purchase to redeem.`
+    );
+  }
+
+  if (Array.isArray(sale.replacements) && sale.replacements.length > 0) {
+    b.section(`RETURN & EXCHANGE LOG (${sale.replacements.length})`);
+    sale.replacements.forEach((rep, rIdx) => {
+      if (sale.replacements.length > 1) {
+        b.bold(true).line(`Exchange #${rIdx + 1} (${fmtDate(rep.date)})`).bold(false);
+      } else if (rep.date) {
+        b.line(`Date: ${fmtDate(rep.date)}`);
+      }
+      if (Array.isArray(rep.returnedItems)) {
+        rep.returnedItems.forEach((ri) => {
+          b.row(
+            `Returned: ${fmtNum(ri.quantity)} ${ri.unit || ''} ${ri.productName}`.trim(),
+            fmtRs(ri.amount)
+          );
+        });
+      }
+      if (Array.isArray(rep.replacementItems)) {
+        rep.replacementItems.forEach((ni) => {
+          b.row(
+            `Replaced: ${fmtNum(ni.quantity)} ${ni.unit || ''} ${ni.productName}`.trim(),
+            fmtRs(ni.amount)
+          );
+        });
+      }
+      if (Number(rep.returnedValue) > 0) b.row('Total Returned Value:', fmtRs(rep.returnedValue));
+      if (Number(rep.replacementValue) > 0) b.row('Replacement Value:', fmtRs(rep.replacementValue));
+      if (Number(rep.extraPaid) > 0) {
+        b.row(`Extra Paid (${rep.extraPaymentMode || 'Cash'}):`, fmtRs(rep.extraPaid));
+      }
+      if (Number(rep.creditIssued) > 0) b.row('Store Credit Issued:', fmtRs(rep.creditIssued));
+      if (Number(rep.creditRedeemed) > 0) b.row('Store Credit Redeemed:', fmtRs(rep.creditRedeemed));
+      if (rep.note) b.subLine(`Note: ${rep.note}`);
+    });
+  }
+
+  if (sale.customerBalanceNote) {
+    b.line().wrapText(`Balance Note: ${sale.customerBalanceNote}`);
   }
   if (sale.note) {
-    b.hr('-').wrapText(`Note: ${sale.note}`);
+    b.line().wrapText(`Bill Note: ${sale.note}`);
   }
 
   b.hr('-');
   b.align('center');
   if (settings.footer) b.wrapText(settings.footer);
-  b.line('Bhakat Hardware POS');
+  b.bold(true).line(`For ${settings.shopName || 'BHAKAT HARDWARE'}`).bold(false);
   b.feed(4).cut();
 
   return b.build();
@@ -330,17 +505,18 @@ export function buildLedgerEscPosBytes(debt, settings = getPrinterSettings()) {
   appendStoreHeader(b, settings);
 
   b.align('center').bold(true).line('CUSTOMER LEDGER STATEMENT').bold(false);
-  b.hr('-');
 
   b.align('left');
-  b.line(`Customer: ${toAscii(debt.customerName)}`);
+  b.bold(true).line(`Customer: ${toAscii(debt.customerName)}`).bold(false);
   if (debt.contactNumber) b.line(`Mobile  : ${toAscii(debt.contactNumber)}`);
-  b.row('Date:', fmtDate(debt.updatedAt || debt.createdAt));
-  b.row('Status:', debt.status || 'Pending');
+  b.row('Record Date:', fmtDate(debt.date || debt.createdAt));
+  if (debt.updatedAt && debt.updatedAt !== debt.createdAt) {
+    b.row('Last Updated:', fmtDate(debt.updatedAt));
+  }
+  b.row('Account Status:', debt.status || 'Pending');
 
   if (debt.description) {
-    b.hr('-');
-    b.bold(true).line('Items / Particulars:').bold(false);
+    b.section('PARTICULARS / ITEMS TAKEN');
     b.wrapText(debt.description);
   }
 
@@ -349,27 +525,25 @@ export function buildLedgerEscPosBytes(debt, settings = getPrinterSettings()) {
   const originalTotal = Number(debt.amountDue || 0) + totalPaid;
 
   if (paidHistory.length > 0) {
-    b.hr('-');
-    b.bold(true).line('Payment History:').bold(false);
-    paidHistory.forEach((h) => {
-      const dt = h.date ? new Date(h.date).toLocaleDateString('en-IN') : '';
-      b.row(`${dt}${h.note ? ' - ' + toAscii(h.note) : ''}`, fmtRs(h.amountPaid));
+    b.section(`PAYMENT HISTORY (${paidHistory.length})`);
+    paidHistory.forEach((h, i) => {
+      const dt = h.date ? new Date(h.date).toLocaleDateString('en-IN') : '-';
+      b.row(`${i + 1}. ${dt}${h.note ? ' - ' + toAscii(h.note) : ''}`, fmtRs(h.amountPaid));
     });
   }
 
   b.hr('=');
-  if (totalPaid > 0) {
-    b.row('Total Billed:', fmtRs(originalTotal));
-    b.row('Total Paid:', fmtRs(totalPaid));
-  }
+  b.row('Total Billed / Principal:', fmtRs(originalTotal));
+  b.row('Total Paid Till Date:', fmtRs(totalPaid));
   b.bold(true).size('tall');
   b.row('BALANCE DUE:', fmtRs(debt.amountDue || 0));
   b.size('normal').bold(false);
 
-  b.hr('=');
+  b.hr('-');
   b.align('center');
   b.wrapText(debt.amountDue > 0 ? 'Please clear remaining balance at your earliest.' : 'Account Settled. Thank you!');
   if (settings.footer) b.wrapText(settings.footer);
+  b.bold(true).line(`For ${settings.shopName || 'BHAKAT HARDWARE'}`).bold(false);
   b.feed(4).cut();
 
   return b.build();
@@ -379,25 +553,59 @@ export function buildAllLedgerSummaryEscPosBytes(debts, settings = getPrinterSet
   const b = new EscPosBuilder(getChars(settings), settings.autoCut !== false);
   appendStoreHeader(b, settings);
 
-  const pending = (debts || []).filter((d) => Number(d.amountDue) > 0);
-  const grandTotal = pending.reduce((s, d) => s + Number(d.amountDue || 0), 0);
+  const debitList = Array.isArray(debts) ? debts : (debts?.debits || []);
+  const creditList = Array.isArray(debts) ? [] : (debts?.credits || []);
+  const pending = debitList.filter((d) => Number(d.amountDue) > 0);
+  const credits = creditList.filter((c) => Number(c.creditAmount) > 0);
+  const grandTotalDebit = pending.reduce((s, d) => s + Number(d.amountDue || 0), 0);
+  const grandTotalCredit = credits.reduce((s, c) => s + Number(c.creditAmount || 0), 0);
 
-  b.align('center').bold(true).line('PENDING MARKET DUES LEDGER').bold(false);
-  b.line(fmtDate(new Date()));
-  b.hr('-');
+  b.align('center').bold(true).line('CUSTOMER DUES & CREDITS SUMMARY').bold(false);
+  b.line(`Printed: ${fmtDate(new Date())}`);
+  b.line();
 
   b.align('left');
-  pending.forEach((d, i) => {
-    b.row(`${i + 1}. ${d.customerName}`, fmtRs(d.amountDue));
-    if (d.contactNumber) b.line(`   Ph: ${d.contactNumber}`);
-  });
+  b.bold(true).wrapText(`DEBIT REMAINING - OWES SHOP (${pending.length})`).bold(false);
+  if (pending.length === 0) {
+    b.line('No pending customer debits.');
+  } else {
+    pending.forEach((d, i) => {
+      b.row(`${i + 1}. ${d.customerName}`, fmtRs(d.amountDue));
+      const info = [];
+      if (d.contactNumber) info.push(`Ph: ${d.contactNumber}`);
+      if (d.reference) info.push(d.reference);
+      if (info.length > 0) b.subLine(info.join(' | '));
+      if (d.details) b.subLine(d.details);
+    });
+  }
+  b.line();
+  b.bold(true).row(`TOTAL DEBIT DUE (${pending.length}):`, fmtRs(grandTotalDebit)).bold(false);
+
+  if (credits.length > 0) {
+    b.hr('-');
+    b.bold(true).wrapText(`CREDIT REMAINING - CUST CREDIT (${credits.length})`).bold(false);
+    credits.forEach((c, i) => {
+      b.row(`${i + 1}. ${c.customerName}`, fmtRs(c.creditAmount));
+      const info = [];
+      if (c.contactNumber) info.push(`Ph: ${c.contactNumber}`);
+      if (c.reference) info.push(c.reference);
+      if (c.creditType) info.push(c.creditType);
+      if (info.length > 0) b.subLine(info.join(' | '));
+      if (c.details) b.subLine(c.details);
+    });
+    b.line();
+    b.bold(true).row(`TOTAL CREDIT HELD (${credits.length}):`, fmtRs(grandTotalCredit)).bold(false);
+  }
 
   b.hr('=');
+  b.row('Total Debit Receivable:', fmtRs(grandTotalDebit));
+  b.row('Less Total Credit Held:', `-${fmtRs(grandTotalCredit)}`);
   b.bold(true).size('tall');
-  b.row('TOTAL MARKET DUE:', fmtRs(grandTotal));
+  b.row('NET MARKET BALANCE:', fmtRs(grandTotalDebit - grandTotalCredit));
   b.size('normal').bold(false);
-  b.row('Pending Customers:', String(pending.length));
-  b.hr('=');
+  b.row(`Open Debits: ${pending.length}`, `Open Credits: ${credits.length}`);
+  b.hr('-');
+  b.align('center').line(`For ${settings.shopName || 'BHAKAT HARDWARE'}`);
   b.feed(4).cut();
 
   return b.build();
@@ -408,31 +616,50 @@ export function buildPurchaseEscPosBytes(purchase, settings = getPrinterSettings
   appendStoreHeader(b, settings);
 
   b.align('center').bold(true).line('SUPPLIER PURCHASE VOUCHER').bold(false);
-  b.hr('-');
 
   b.align('left');
   b.row(`Pur No: ${purchase.purchaseNumber || 'N/A'}`, fmtDate(purchase.purchaseDate || purchase.createdAt));
-  b.line(`Supplier: ${toAscii(purchase.supplierName || 'Walk-in Supplier')}`);
-  if (purchase.supplierInvoiceNo) b.line(`Bill No : ${toAscii(purchase.supplierInvoiceNo)}`);
+  b.bold(true).line(`Supplier: ${toAscii(purchase.supplierName || 'Walk-in Supplier')}`).bold(false);
+  if (purchase.supplierPhone) b.line(`Mobile  : ${toAscii(purchase.supplierPhone)}`);
+  if (purchase.supplierInvoiceNo) b.line(`Sup Inv : ${toAscii(purchase.supplierInvoiceNo)}`);
+  b.line();
+
+  b.bold(true).tableRow('Item Description', 'Qty', 'Cost', 'Total').bold(false);
   b.hr('-');
 
-  b.bold(true).tableRow('Item', 'Qty', 'Cost', 'Total').bold(false);
-  b.hr('-');
-
+  let totalQty = 0;
   (purchase.items || []).forEach((item, idx) => {
     const qty = Number(item.quantity || 0);
+    totalQty += qty;
     const rate = Number(item.purchasePrice || 0);
     const total = Number(item.totalCost ?? qty * rate);
-    b.tableRow(`${idx + 1}. ${item.productName}`, String(qty), fmtNum(rate), fmtNum(total));
+    const qtyLabel = item.unit ? `${fmtNum(qty)} ${item.unit}` : fmtNum(qty);
+    b.tableRow(`${idx + 1}. ${item.productName}`, qtyLabel, fmtNum(rate), fmtNum(total));
   });
 
-  b.hr('=');
-  b.bold(true).size('tall').row('TOTAL COST:', fmtRs(purchase.totalAmount)).size('normal').bold(false);
-  b.row('Payment:', `${purchase.paymentMode || 'Cash'} (${purchase.paymentStatus || 'Paid'})`);
-  if (Number(purchase.amountDue) > 0) {
-    b.row('Balance Due:', fmtRs(purchase.amountDue));
+  b.hr('-');
+  b.row(`Total Items: ${(purchase.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+  const shipping = Number(purchase.shippingCost || 0);
+  if (shipping > 0) {
+    b.row('Items Subtotal:', fmtRs(purchase.subtotal ?? Number(purchase.totalAmount || 0) - shipping));
+    b.row('Shipping / Freight:', fmtRs(shipping));
   }
+
+  b.line();
+  b.bold(true).size('tall').row('TOTAL COST:', fmtRs(purchase.totalAmount)).size('normal').bold(false);
   b.hr('=');
+
+  b.row('Payment Mode:', `${purchase.paymentMode || 'Cash'} (${purchase.paymentStatus || 'Paid'})`);
+  if (purchase.amountPaid !== undefined) {
+    b.row('Amount Paid:', fmtRs(purchase.amountPaid));
+  }
+  if (Number(purchase.amountDue) > 0) {
+    b.bold(true).row('Balance Due to Supplier:', fmtRs(purchase.amountDue)).bold(false);
+  }
+  if (purchase.note) {
+    b.line().wrapText(`Note: ${purchase.note}`);
+  }
+  b.hr('-').align('center').line(`For ${settings.shopName || 'BHAKAT HARDWARE'}`);
   b.feed(4).cut();
 
   return b.build();
@@ -445,36 +672,47 @@ export function buildCashflowEscPosBytes(cashflowData, settings = getPrinterSett
   const summary = cashflowData?.summary || {};
   const entries = cashflowData?.entries || [];
   const dateLabel = cashflowData?.dateLabel || fmtDate(new Date());
+  const totalIn = Number(summary.cashIn || 0) + Number(summary.cashDeposit || 0);
+  const totalOut = Number(summary.cashOut || 0) + Number(summary.cashWithdraw || 0);
 
-  b.align('center').bold(true).line('DAILY CASHFLOW SUMMARY').bold(false);
-  b.line(toAscii(dateLabel));
-  b.hr('-');
+  b.align('center').bold(true).line('DAILY CASHFLOW REPORT').bold(false);
+  b.line(`Period : ${toAscii(dateLabel)}`);
+  b.line(`Printed: ${fmtDate(new Date())}`);
+  b.line();
 
   b.align('left');
-  b.row('Cash In (+):', fmtRs(summary.cashIn || 0));
-  b.row('Cash Deposit (+):', fmtRs(summary.cashDeposit || 0));
-  b.row('Cash Out (-):', fmtRs(summary.cashOut || 0));
-  b.row('Cash Withdraw (-):', fmtRs(summary.cashWithdraw || 0));
+  b.bold(true).line('CASH SUMMARY').bold(false);
+  b.row('Cash In (Sales / Collection):', `+${fmtRs(summary.cashIn || 0)}`);
+  b.row('Owner Cash Deposit:', `+${fmtRs(summary.cashDeposit || 0)}`);
+  b.row('Total Cash Added:', fmtRs(totalIn));
+  b.line();
+  b.row('Cash Out (Wages / Expense):', `-${fmtRs(summary.cashOut || 0)}`);
+  b.row('Owner Cash Withdraw:', `-${fmtRs(summary.cashWithdraw || 0)}`);
+  b.row('Total Cash Deducted:', fmtRs(totalOut));
   b.hr('=');
 
   b.bold(true).size('tall');
-  b.row('NET CASH BAL:', fmtRs(summary.netBalance || 0));
+  b.row('NET CASH IN DRAWER:', fmtRs(summary.netBalance || 0));
   b.size('normal').bold(false);
 
   if (Number(summary.nonCashSales) > 0) {
-    b.row('UPI / Non-Cash Sales:', fmtRs(summary.nonCashSales));
+    b.row('UPI / Non-Cash Collections:', fmtRs(summary.nonCashSales));
   }
 
   if (entries.length > 0) {
-    b.hr('-');
-    b.bold(true).line('Entries:').bold(false);
-    entries.slice(0, 30).forEach((e) => {
+    b.section(`CASHFLOW ENTRIES (${entries.length})`);
+    entries.slice(0, 35).forEach((e, idx) => {
       const sign = e.direction === 'in' ? '+' : '-';
-      b.row(`[${e.type}] ${e.title}`, `${sign}${fmtRs(e.amount)}`);
+      b.row(`${idx + 1}. [${e.type}] ${e.title}`, `${sign}${fmtRs(e.amount)}`);
+      const details = [];
+      if (e.entryDate || e.createdAt) details.push(fmtDate(e.entryDate || e.createdAt));
+      if (e.note) details.push(e.note);
+      if (details.length > 0) b.subLine(details.join(' | '));
     });
   }
 
-  b.hr('=');
+  b.hr('-');
+  b.align('center').line(`For ${settings.shopName || 'BHAKAT HARDWARE'}`);
   b.feed(4).cut();
   return b.build();
 }
@@ -668,22 +906,39 @@ export function printThermalReceiptIframe(receiptElement, settings = getPrinterS
     padding: 2mm 0 6mm;
     background: #fff;
     color: #000;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: ${settings.paperWidth === '58mm' ? '10.5px' : '11px'};
-    line-height: 1.35;
+    font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+    font-variant-numeric: tabular-nums;
+    font-size: ${settings.paperWidth === '58mm' ? '10px' : '11px'};
+    line-height: 1.38;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
+  .shop-header { text-align: center; padding-bottom: 6px; border-bottom: 1.5px solid #000; margin-bottom: 6px; }
+  .shop-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; line-height: 1.15; }
+  .shop-tagline { font-size: 9.5px; margin-top: 2px; }
+  .shop-addr { font-size: 9.5px; margin-top: 1px; }
+  .gst-line { margin-top: 2px; font-size: 9.5px; font-weight: 700; }
+  .doc-title { text-align: center; font-weight: 800; font-size: 10.5px; letter-spacing: 0.5px; padding: 2px 0 4px; }
+  .meta-list { margin-bottom: 7px; font-size: 10px; line-height: 1.4; }
   .center { text-align: center; }
   .bold { font-weight: 700; }
-  .small { font-size: 10px; }
+  .small { font-size: 9.5px; }
   .hr-dashed { border-top: 1px dashed #000; margin: 5px 0; }
-  .hr-solid { border-top: 1.5px solid #000; margin: 5px 0; }
+  .hr-solid { border-top: 1px solid #000; margin: 5px 0; }
   .flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
   .item-table { width: 100%; border-collapse: collapse; margin: 2px 0; }
-  .item-table th { font-size: 10px; text-align: left; padding-bottom: 3px; border-bottom: 1px dashed #000; }
-  .item-table td { padding: 3px 0; vertical-align: top; font-size: 10.5px; }
+  .item-table th { font-size: 9.5px; font-weight: 800; text-transform: uppercase; text-align: left; padding: 3px 0; border-bottom: 1px solid #000; }
+  .item-table td { padding: 3px 0; vertical-align: top; font-size: 10px; }
   .item-table .num { text-align: right; white-space: nowrap; }
   .item-name { font-weight: 600; word-break: break-word; padding-right: 4px; }
-  .grand-total { font-size: 13.5px; font-weight: 800; padding: 3px 0; }
+  .item-sub { font-size: 9px; font-weight: 400; margin-top: 1px; color: #222; }
+  .section-block { padding-top: 6px; margin-top: 4px; font-size: 9.5px; }
+  .section-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
+  .total-block { border-bottom: 1.5px solid #000; padding: 5px 0 6px; margin: 5px 0; }
+  .total-block-top { border-top: 1.5px solid #000; padding-top: 5px; }
+  .grand-total { font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+  .notice-line { margin-top: 3px; font-size: 9.5px; line-height: 1.35; }
+  .sign-footer { text-align: center; border-top: 1px dashed #000; margin-top: 8px; padding-top: 5px; font-size: 9.5px; }
 </style>
 </head>
 <body>${receiptElement.innerHTML}</body>

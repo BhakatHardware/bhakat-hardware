@@ -1,5 +1,6 @@
 import express from 'express';
 import Debt from '../models/model.debt.js';
+import Sale from '../models/model.sale.js';
 import authMiddleware from '../middleware/middleware.auth.js';
 
 const router = express.Router();
@@ -11,6 +12,30 @@ router.get('/', async (req, res) => {
   try {
     const debts = await Debt.find().sort({ createdAt: -1 });
     res.json(debts);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Get combined Customer Ledger (manual debts + sale pay-later debits + sale customer credits)
+router.get('/overview', async (req, res) => {
+  try {
+    const [debts, sales] = await Promise.all([
+      Debt.find().sort({ createdAt: -1 }).lean(),
+      Sale.find({
+        $or: [
+          { amountDue: { $gt: 0 } },
+          { storeCreditBalance: { $gt: 0 } },
+          { amountPayableToCustomer: { $gt: 0 } },
+          { payLater: true },
+        ],
+      })
+        .select('invoiceNumber customerName customerPhone totalAmount amountPaid amountDue storeCreditBalance amountPayableToCustomer customerBalanceNote paymentMode paymentStatus payLater saleDate createdAt')
+        .sort({ saleDate: -1 })
+        .lean(),
+    ]);
+
+    res.json({ debts, sales });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

@@ -1,0 +1,99 @@
+{
+  "lastSyncedAt": "2026-12-07T14:42:32.395Z",
+  "lastAction": "TWO_WAY",
+  "details": {
+    "pullStats": {
+      "products": 22,
+      "purchases": 2,
+      "sales": 52,
+      "debts": 0,
+      "cashflows": 3,
+      "materials": 0,
+      "projects": 0
+    },
+    "pushStats": {
+      "products": 22,
+      "purchases": 2,
+      "sales": 53,
+      "debts": 0,
+      "cashflows": 3,
+      "materials": 0,
+      "projects": 0
+    },
+    "pullDetails": {
+      "products": {
+        "total": 22,
+        "upserted": 0,
+        "modified": 22
+      },
+      "purchases": {
+        "total": 2,
+        "upserted": 0,
+        "modified": 2
+      },
+      "sales": {
+        "total": 52,
+        "upserted": 0,
+        "modified": 52
+      },
+      "debts": {
+        "total": 0,
+        "upserted": 0,
+        "modified": 0
+      },
+      "cashflows": {
+        "total": 3,
+        "upserted": 0,
+        "modified": 3
+      },
+      "materials": {
+        "total": 0,
+        "upserted": 0,
+        "modified": 0
+      },
+      "projects": {
+        "total": 0,
+        "upserted": 0,
+        "modified": 0
+      }
+    },
+    "pushDetails": {
+      "products": {
+        "total": 22,
+        "upserted": 0,
+        "modified": 0
+      },
+      "purchases": {
+        "total": 2,
+        "upserted": 0,
+        "modified": 0
+      },
+      "sales": {
+        "total": 53,
+        "upserted": 1,
+        "modified": 1
+      },
+      "debts": {
+        "total": 0,
+        "upserted": 0,
+        "modified": 0
+      },
+      "cashflows": {
+        "total": 3,
+        "upserted": 0,
+        "modified": 0
+      },
+      "materials": {
+        "total": 0,
+        "upserted": 0,
+        "modified": 0
+      },
+      "projects": {
+        "total": 0,
+        "upserted": 0,
+        "modified": 0
+      }
+    },
+    "uploadedImages": 0
+  }
+}

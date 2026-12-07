@@ -41,6 +41,7 @@ function App() {
           <BrowserRouter>
           <Toaster
             position="top-right"
+            containerStyle={{ zIndex: 99999 }}
             toastOptions={{
               duration: 3500,
               style: {
@@ -97,7 +98,9 @@ function App() {
               <Route path="inventory/:id" element={<ProductDetail />} />
               <Route path="purchases" element={<Purchases />} />
               <Route path="purchases/new" element={<RecordPurchase />} />
+              <Route path="purchases/edit/:id" element={<RecordPurchase />} />
               <Route path="sales/new" element={<RecordSale />} />
+              <Route path="sales/edit/:id" element={<RecordSale />} />
               <Route path="sales/history" element={<SalesHistory />} />
               <Route path="projects" element={<ManageProjects />} />
               <Route path="materials" element={<ManageMaterials />} />

@@ -372,7 +372,7 @@ export default function PriceCheck() {
                               marginTop: 2,
                             }}
                           >
-                            0 {p.unit || 'pcs'} (Out)
+                            {stock < 0 ? `Negative (${stock} ${p.unit || 'pcs'})` : `0 ${p.unit || 'pcs'} (Out)`}
                           </span>
                         ) : isLowStock ? (
                           <span

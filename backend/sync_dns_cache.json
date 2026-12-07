@@ -1,0 +1,28 @@
+{
+  "host": "cluster0.mutfj04.mongodb.net",
+  "srvRecords": [
+    {
+      "name": "ac-kjukuqu-shard-00-00.mutfj04.mongodb.net",
+      "port": 27017,
+      "priority": 0,
+      "weight": 0,
+      "type": "SRV"
+    },
+    {
+      "name": "ac-kjukuqu-shard-00-01.mutfj04.mongodb.net",
+      "port": 27017,
+      "priority": 0,
+      "weight": 0,
+      "type": "SRV"
+    },
+    {
+      "name": "ac-kjukuqu-shard-00-02.mutfj04.mongodb.net",
+      "port": 27017,
+      "priority": 0,
+      "weight": 0,
+      "type": "SRV"
+    }
+  ],
+  "txtParamsStr": "authSource=admin&replicaSet=atlas-eo5bd0-shard-0",
+  "updatedAt": "2026-12-07T05:19:24.122Z"
+}

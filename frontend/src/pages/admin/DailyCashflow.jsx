@@ -4,23 +4,15 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   Wallet, ArrowDownLeft, ArrowUpRight, Landmark, Banknote,
-  Plus, Trash2, Printer, Calendar, X, RefreshCw, UserCheck, Users, Sun, Clock, CheckCircle2, Edit3
+  Plus, Trash2, Printer, X, RefreshCw, UserCheck, Users, Sun, Clock, CheckCircle2, Edit3
 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
+import DateRangeFilter, { getDatePresetRange } from '../../components/common/DateRangeFilter';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 const getTodayInputValue = () => {
   const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const getYesterdayInputValue = () => {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -92,8 +84,9 @@ const loadTempWorkerNames = () => {
 };
 
 export default function DailyCashflow() {
-  const [selectedDate, setSelectedDate] = useState(getTodayInputValue);
-  const [showAllDays, setShowAllDays] = useState(false);
+  const initialToday = getDatePresetRange('today');
+  const [startDate, setStartDate] = useState(initialToday.startDate);
+  const [endDate, setEndDate] = useState(initialToday.endDate);
   const [activeTab, setActiveTab] = useState('All');
   const [entries, setEntries] = useState([]);
   const [summary, setSummary] = useState({
@@ -138,10 +131,11 @@ export default function DailyCashflow() {
     setLoading(true);
     try {
       const params = {};
-      if (showAllDays) {
+      if (!startDate && !endDate) {
         params.all = 'true';
-      } else if (selectedDate) {
-        params.date = selectedDate;
+      } else {
+        if (startDate) params.startDate = startDate;
+        if (endDate) params.endDate = endDate;
       }
       if (activeTab !== 'All') {
         params.type = activeTab;
@@ -158,7 +152,7 @@ export default function DailyCashflow() {
 
   useEffect(() => {
     fetchCashflow();
-  }, [selectedDate, showAllDays, activeTab]);
+  }, [startDate, endDate, activeTab]);
 
   const openEntryModal = (type) => {
     const meta = TYPE_META[type];
@@ -168,7 +162,7 @@ export default function DailyCashflow() {
       amount: '',
       title: '',
       note: '',
-      entryDate: showAllDays ? getTodayInputValue() : selectedDate,
+      entryDate: startDate && startDate === endDate ? startDate : getTodayInputValue(),
     });
     setModalOpen(true);
   };
@@ -210,8 +204,10 @@ export default function DailyCashflow() {
     }
   };
 
+  const isSingleDaySelected = Boolean(startDate && startDate === endDate);
+
   const targetWageDateIso = () => {
-    const d = showAllDays ? getTodayInputValue() : selectedDate;
+    const d = isSingleDaySelected ? startDate : getTodayInputValue();
     return d ? new Date(`${d}T12:00:00`).toISOString() : new Date().toISOString();
   };
 
@@ -235,7 +231,7 @@ export default function DailyCashflow() {
     const workerName = workerConfig.name?.trim() || 'Permanent Worker';
 
     const existingList = summary.permanentPaid || [];
-    if (!showAllDays && existingList.length > 0) {
+    if (isSingleDaySelected && existingList.length > 0) {
       const prev = existingList[0];
       const ok = window.confirm(
         `${workerName} is already marked paid (${prev.attendanceType} · ${fmt(prev.amount)}) for this date.\nRecord another ${attendanceType} (${fmt(rate)}) payment?`
@@ -302,11 +298,14 @@ export default function DailyCashflow() {
     }
   };
 
-  const dateLabel = showAllDays
-    ? 'All Time Cashflow'
-    : selectedDate === getTodayInputValue()
-    ? `Today (${new Date(selectedDate).toLocaleDateString('en-IN')})`
-    : new Date(selectedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const dateLabel =
+    !startDate && !endDate
+      ? 'All Time Cashflow'
+      : startDate === endDate && startDate === getTodayInputValue()
+      ? `Today (${new Date(startDate).toLocaleDateString('en-IN')})`
+      : startDate === endDate
+      ? new Date(startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : `${startDate ? new Date(startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'Start'} - ${endDate ? new Date(endDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Now'}`;
 
   const currentMeta = TYPE_META[form.type] || TYPE_META['Cash In'];
 
@@ -485,7 +484,7 @@ export default function DailyCashflow() {
             </form>
           ) : (
             <>
-              {!showAllDays && (summary.permanentPaid || []).length > 0 && (
+              {isSingleDaySelected && (summary.permanentPaid || []).length > 0 && (
                 <div style={{
                   marginBottom: 10,
                   padding: '6px 10px',
@@ -501,7 +500,7 @@ export default function DailyCashflow() {
                 }}>
                   <CheckCircle2 size={14} />
                   <span>
-                    Paid for {selectedDate === getTodayInputValue() ? 'today' : selectedDate}:{' '}
+                    Paid for {startDate === getTodayInputValue() ? 'today' : startDate}:{' '}
                     {(summary.permanentPaid || []).map((p) => `${p.attendanceType} (${fmt(p.amount)})`).join(' + ')}
                   </span>
                 </div>
@@ -638,7 +637,7 @@ export default function DailyCashflow() {
       </div>
 
       {/* Date Filter + Type Filter Tabs */}
-      <div className="glass-card" style={{ padding: 16, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
+      <div className="glass-card" style={{ padding: 14, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {/* Type Filter Pills */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {['All', 'Cash In', 'Cash Out', 'Cash Deposit', 'Cash Withdraw', 'Worker Wages'].map((tab) => {
@@ -667,42 +666,15 @@ export default function DailyCashflow() {
           })}
         </div>
 
-        {/* Date Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => { setShowAllDays(false); setSelectedDate(getTodayInputValue()); }}
-            className={!showAllDays && selectedDate === getTodayInputValue() ? 'btn-primary' : 'btn-outline'}
-            style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            onClick={() => { setShowAllDays(false); setSelectedDate(getYesterdayInputValue()); }}
-            className={!showAllDays && selectedDate === getYesterdayInputValue() ? 'btn-primary' : 'btn-outline'}
-            style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-          >
-            Yesterday
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAllDays((v) => !v)}
-            className={showAllDays ? 'btn-primary' : 'btn-outline'}
-            style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-          >
-            All Days
-          </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Calendar size={15} color="var(--color-ash)" />
-            <input
-              type="date"
-              className="input-field"
-              value={selectedDate}
-              onChange={(e) => { setShowAllDays(false); setSelectedDate(e.target.value); }}
-              style={{ width: 'auto', padding: '5px 10px', fontSize: '0.8rem' }}
-            />
-          </div>
+        <div style={{ paddingTop: 10, borderTop: '1px solid var(--color-border)' }}>
+          <DateRangeFilter
+            startDate={startDate}
+            endDate={endDate}
+            onChange={({ startDate: s, endDate: e }) => {
+              setStartDate(s);
+              setEndDate(e);
+            }}
+          />
         </div>
       </div>
 

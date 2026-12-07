@@ -16,11 +16,12 @@ router.get('/', authMiddleware, async (req, res) => {
     const totalSKUs = products.length;
     const totalStock = stockedProducts.reduce((sum, p) => sum + p.totalStock, 0);
     const lowStockItems = stockedProducts.filter(p => p.totalStock <= 5).length;
-    const outOfStock = stockedProducts.filter(p => p.totalStock === 0).length;
+    const outOfStock = stockedProducts.filter(p => p.totalStock <= 0).length;
+    const negativeStockItems = stockedProducts.filter(p => p.totalStock < 0).length;
 
     // Total inventory value (at purchase cost)
-    const inventoryValue = stockedProducts.reduce((sum, p) => sum + (p.avgPurchasePrice * p.totalStock), 0);
-    const inventoryRetailValue = stockedProducts.reduce((sum, p) => sum + (p.sellingPrice * p.totalStock), 0);
+    const inventoryValue = stockedProducts.reduce((sum, p) => sum + (p.avgPurchasePrice * Math.max(0, p.totalStock)), 0);
+    const inventoryRetailValue = stockedProducts.reduce((sum, p) => sum + (p.sellingPrice * Math.max(0, p.totalStock)), 0);
 
     // Sales stats
     const now = new Date();
@@ -123,6 +124,7 @@ router.get('/', authMiddleware, async (req, res) => {
         totalStock,
         lowStockItems,
         outOfStock,
+        negativeStockItems,
         inventoryValue: Math.round(inventoryValue),
         inventoryRetailValue: Math.round(inventoryRetailValue),
       },

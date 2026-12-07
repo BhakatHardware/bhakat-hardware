@@ -242,7 +242,14 @@ export default function Dashboard() {
         <StatCard icon={IndianRupee} label="This Month" value={fmt(sales.month?.revenue)} sub={`${sales.month?.count || 0} sales`} color="#fb923c" delay={0.2} />
         <StatCard icon={TrendingUp} label="Month Profit" value={fmt(sales.month?.profit)} sub="Net this month" color="#34d399" delay={0.25} />
         <StatCard icon={AlertTriangle} label="Low Stock" value={inv.lowStockItems || 0} sub="Items ≤ 5 units" color="#f87171" delay={0.3} />
-        <StatCard icon={Package} label="Out of Stock" value={inv.outOfStock || 0} sub="Needs restocking" color="#f59e0b" delay={0.35} />
+        <StatCard
+          icon={Package}
+          label="Out of Stock"
+          value={inv.outOfStock || 0}
+          sub={inv.negativeStockItems > 0 ? `${inv.negativeStockItems} in negative stock` : 'Needs restocking'}
+          color="#f59e0b"
+          delay={0.35}
+        />
       </div>
 
       {/* Charts row */}

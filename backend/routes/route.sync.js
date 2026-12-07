@@ -1,5 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import dns from 'dns';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -27,7 +28,10 @@ const SYNC_COLLECTIONS = [
 const router = express.Router();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const metaFile = path.join(__dirname, '..', 'sync_meta.json');
+const metaFile = path.join(__dirname, '..', 'sync_meta.state');
+const legacyMetaFile = path.join(__dirname, '..', 'sync_meta.json');
+const dnsCacheFile = path.join(__dirname, '..', 'sync_dns_cache.state');
+const legacyDnsCacheFile = path.join(__dirname, '..', 'sync_dns_cache.json');
 
 // Configure Cloudinary
 cloudinary.config({
@@ -39,14 +43,15 @@ cloudinary.config({
 // Helper: read last sync meta
 const getSyncMeta = () => {
   try {
-    if (fs.existsSync(metaFile)) {
-      return JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+    const fileToRead = fs.existsSync(metaFile) ? metaFile : fs.existsSync(legacyMetaFile) ? legacyMetaFile : null;
+    if (fileToRead) {
+      return JSON.parse(fs.readFileSync(fileToRead, 'utf8'));
     }
   } catch { /* ignore */ }
   return { lastSyncedAt: null, lastAction: null };
 };
 
-// Helper: save last sync meta
+// Helper: save last sync meta (uses .state extension so nodemon never restarts mid-response)
 const saveSyncMeta = (action, details = {}) => {
   try {
     const meta = {
@@ -57,20 +62,98 @@ const saveSyncMeta = (action, details = {}) => {
     fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2));
     return meta;
   } catch (err) {
-    console.warn('Failed to write sync_meta.json:', err.message);
+    console.warn('Failed to write sync_meta.state:', err.message);
   }
 };
 
-// Helper: open an isolated secondary connection to Cloud Atlas
+function readDnsCache(host) {
+  try {
+    const fileToRead = fs.existsSync(dnsCacheFile) ? dnsCacheFile : fs.existsSync(legacyDnsCacheFile) ? legacyDnsCacheFile : null;
+    if (!fileToRead) return null;
+    const data = JSON.parse(fs.readFileSync(fileToRead, 'utf8'));
+    if (data?.host === host && Array.isArray(data.srvRecords) && data.srvRecords.length > 0) {
+      return data;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+async function refreshDnsCacheForSrvUri(srvUri) {
+  try {
+    if (!srvUri?.startsWith('mongodb+srv://')) return null;
+    const parsed = new URL(srvUri);
+    const host = parsed.hostname;
+    const [srvRecords, txtRecords] = await Promise.all([
+      dns.promises.resolveSrv(`_mongodb._tcp.${host}`),
+      dns.promises.resolveTxt(host).catch(() => []),
+    ]);
+    const txtParamsStr = (txtRecords || []).flat().join('&');
+    if (Array.isArray(srvRecords) && srvRecords.length > 0) {
+      const payload = { host, srvRecords, txtParamsStr, updatedAt: new Date().toISOString() };
+      fs.writeFileSync(dnsCacheFile, JSON.stringify(payload, null, 2));
+      return payload;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+function buildDirectUriFromSrv(srvUri, srvRecords, txtParamsStr = '') {
+  const parsed = new URL(srvUri);
+  const auth = parsed.username
+    ? `${parsed.username}${parsed.password ? ':' + parsed.password : ''}@`
+    : '';
+  const hosts = srvRecords.map((r) => `${r.name}:${r.port || 27017}`).join(',');
+  const dbPath = parsed.pathname || '/';
+  const mergedParams = new URLSearchParams(txtParamsStr || '');
+  for (const [k, v] of parsed.searchParams.entries()) {
+    mergedParams.set(k, v);
+  }
+  if (!mergedParams.has('tls') && !mergedParams.has('ssl')) {
+    mergedParams.set('tls', 'true');
+  }
+  return `mongodb://${auth}${hosts}${dbPath}?${mergedParams.toString()}`;
+}
+
+// Helper: open an isolated secondary connection to Cloud Atlas (with automatic DNS SRV fallback)
 async function withCloudConnection(callback) {
   const cloudUri = process.env.CLOUD_MONGO_URI;
   if (!cloudUri) {
     throw new Error('CLOUD_MONGO_URI is not configured in .env');
   }
 
-  const cloudConn = await mongoose.createConnection(cloudUri, {
-    serverSelectionTimeoutMS: 10000,
-  }).asPromise();
+  let cloudConn;
+  const connectOpts = {
+    serverSelectionTimeoutMS: 12000,
+    connectTimeoutMS: 15000,
+    socketTimeoutMS: 45000,
+  };
+
+  try {
+    cloudConn = await mongoose.createConnection(cloudUri, connectOpts).asPromise();
+    refreshDnsCacheForSrvUri(cloudUri);
+  } catch (firstErr) {
+    const isDnsSrvError = /querySrv|ECONNREFUSED|ETIMEOUT|ESERVFAIL|ENOTFOUND/i.test(firstErr.message || '');
+    if (!isDnsSrvError || !cloudUri.startsWith('mongodb+srv://')) {
+      throw firstErr;
+    }
+
+    // Attempt 2: Bypass broken router/Windows DNS proxy using Google & Cloudflare public DNS
+    try {
+      dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
+      cloudConn = await mongoose.createConnection(cloudUri, connectOpts).asPromise();
+      refreshDnsCacheForSrvUri(cloudUri);
+    } catch (dnsRetryErr) {
+      // Attempt 3: Connect directly to cached shard hosts via standard mongodb:// (no SRV query)
+      const parsed = new URL(cloudUri);
+      const cached = readDnsCache(parsed.hostname);
+      if (cached) {
+        const directUri = buildDirectUriFromSrv(cloudUri, cached.srvRecords, cached.txtParamsStr);
+        cloudConn = await mongoose.createConnection(directUri, connectOpts).asPromise();
+      } else {
+        throw dnsRetryErr;
+      }
+    }
+  }
 
   try {
     return await callback(cloudConn);
@@ -182,8 +265,9 @@ router.get('/status', authMiddleware, async (req, res) => {
     const pendingImages = pendingProdImgs + pendingMatImgs + pendingProjImgs;
     const meta = getSyncMeta();
 
+    const activeUri = process.env.LOCAL_MONGO_URI || process.env.MONGO_URI || '';
     res.json({
-      isLocal: (process.env.MONGO_URI || '').includes('127.0.0.1') || (process.env.MONGO_URI || '').includes('localhost'),
+      isLocal: activeUri.includes('127.0.0.1') || activeUri.includes('localhost') || !activeUri,
       hasCloudConfig: !!process.env.CLOUD_MONGO_URI,
       counts: { products, purchases, sales, debts, cashflows, materials, projects },
       pendingImages,
@@ -192,6 +276,291 @@ router.get('/status', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ message: 'Failed to get sync status', error: err.message });
+  }
+});
+
+const COLLECTION_META = {
+  products: { label: 'Products / Inventory' },
+  purchases: { label: 'Purchases' },
+  sales: { label: 'Sales Made' },
+  debts: { label: 'Customer Ledger' },
+  cashflows: { label: 'Cashflow Entries' },
+  materials: { label: 'Materials (Web)' },
+  projects: { label: 'Projects' },
+};
+
+function canonicalizeValue(val) {
+  if (val === null || val === undefined) return val;
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'object') {
+    if (typeof val.toHexString === 'function') return val.toHexString();
+    if (val._bsontype === 'ObjectId' || val._bsontype === 'ObjectID') return String(val);
+    if (Array.isArray(val)) return val.map(canonicalizeValue);
+    const out = {};
+    const keys = Object.keys(val).sort();
+    for (const k of keys) {
+      if (k === '__v') continue;
+      const v = val[k];
+      if (v !== undefined) out[k] = canonicalizeValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+function summarizeRecord(col, doc) {
+  const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const updatedAt = doc.updatedAt || doc.saleDate || doc.purchaseDate || doc.entryDate || doc.createdAt || null;
+
+  if (col === 'products') {
+    return {
+      id: String(doc._id),
+      title: doc.name || 'Unnamed Product',
+      subtitle: `${doc.sku || 'No SKU'} · Stock: ${doc.isIndigenous ? 'Indigenous' : `${doc.totalStock ?? 0} ${doc.unit || 'pcs'}`} · Rate: ${fmtRs(doc.sellingPrice)}`,
+      updatedAt,
+    };
+  }
+  if (col === 'purchases') {
+    return {
+      id: String(doc._id),
+      title: `${doc.purchaseNumber || 'Purchase'} · ${doc.supplierName || 'Walk-in Supplier'}`,
+      subtitle: `${fmtRs(doc.totalAmount)} (${doc.paymentStatus || 'Paid'}) · ${(doc.items || []).length} item(s)`,
+      updatedAt,
+    };
+  }
+  if (col === 'sales') {
+    return {
+      id: String(doc._id),
+      title: `${doc.invoiceNumber || 'Sale'} · ${doc.customerName || 'Walk-in Customer'}`,
+      subtitle: `${fmtRs(doc.totalAmount)} (${doc.paymentStatus || 'Paid'}) · ${(doc.items || []).length} item(s)`,
+      updatedAt,
+    };
+  }
+  if (col === 'debts') {
+    return {
+      id: String(doc._id),
+      title: doc.customerName || 'Customer',
+      subtitle: `Due: ${fmtRs(doc.amountDue)} (${doc.status || 'Pending'})`,
+      updatedAt,
+    };
+  }
+  if (col === 'cashflows') {
+    return {
+      id: String(doc._id),
+      title: `[${doc.type || 'Cash'}] ${doc.title || 'Entry'}`,
+      subtitle: `${fmtRs(doc.amount)}`,
+      updatedAt,
+    };
+  }
+  if (col === 'materials') {
+    return {
+      id: String(doc._id),
+      title: doc.name || 'Material',
+      subtitle: doc.category || 'Catalog Item',
+      updatedAt,
+    };
+  }
+  return {
+    id: String(doc._id),
+    title: doc.title || 'Project',
+    subtitle: doc.location || doc.category || '',
+    updatedAt,
+  };
+}
+
+function describeFieldChanges(col, localDoc, cloudDoc) {
+  const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const changes = [];
+
+  if (col === 'products') {
+    if (localDoc.name !== cloudDoc.name) changes.push(`Name: "${localDoc.name}" vs "${cloudDoc.name}"`);
+    if (Number(localDoc.totalStock ?? 0) !== Number(cloudDoc.totalStock ?? 0)) {
+      changes.push(`Stock: Local ${localDoc.totalStock ?? 0} vs Cloud ${cloudDoc.totalStock ?? 0}`);
+    }
+    if (Number(localDoc.sellingPrice ?? 0) !== Number(cloudDoc.sellingPrice ?? 0)) {
+      changes.push(`Sell Rate: Local ${fmtRs(localDoc.sellingPrice)} vs Cloud ${fmtRs(cloudDoc.sellingPrice)}`);
+    }
+    if (Number(localDoc.purchasePrice ?? 0) !== Number(cloudDoc.purchasePrice ?? 0)) {
+      changes.push(`Cost: Local ${fmtRs(localDoc.purchasePrice)} vs Cloud ${fmtRs(cloudDoc.purchasePrice)}`);
+    }
+    if (localDoc.imageUrl !== cloudDoc.imageUrl) changes.push('Photo updated');
+  } else if (col === 'sales' || col === 'purchases') {
+    if (Number(localDoc.totalAmount ?? 0) !== Number(cloudDoc.totalAmount ?? 0)) {
+      changes.push(`Total: Local ${fmtRs(localDoc.totalAmount)} vs Cloud ${fmtRs(cloudDoc.totalAmount)}`);
+    }
+    if (localDoc.paymentStatus !== cloudDoc.paymentStatus) {
+      changes.push(`Status: Local ${localDoc.paymentStatus} vs Cloud ${cloudDoc.paymentStatus}`);
+    }
+    if (Number(localDoc.amountDue ?? 0) !== Number(cloudDoc.amountDue ?? 0)) {
+      changes.push(`Due: Local ${fmtRs(localDoc.amountDue)} vs Cloud ${fmtRs(cloudDoc.amountDue)}`);
+    }
+    if ((localDoc.items || []).length !== (cloudDoc.items || []).length) {
+      changes.push(`Items: Local ${(localDoc.items || []).length} vs Cloud ${(cloudDoc.items || []).length}`);
+    }
+    if (col === 'sales' && Number(localDoc.storeCreditBalance ?? 0) !== Number(cloudDoc.storeCreditBalance ?? 0)) {
+      changes.push(`Store Credit: Local ${fmtRs(localDoc.storeCreditBalance)} vs Cloud ${fmtRs(cloudDoc.storeCreditBalance)}`);
+    }
+  } else if (col === 'debts') {
+    if (Number(localDoc.amountDue ?? 0) !== Number(cloudDoc.amountDue ?? 0)) {
+      changes.push(`Due: Local ${fmtRs(localDoc.amountDue)} vs Cloud ${fmtRs(cloudDoc.amountDue)}`);
+    }
+    if (localDoc.status !== cloudDoc.status) changes.push(`Status: Local ${localDoc.status} vs Cloud ${cloudDoc.status}`);
+    if ((localDoc.history || []).length !== (cloudDoc.history || []).length) {
+      changes.push(`Payments: Local ${(localDoc.history || []).length} vs Cloud ${(cloudDoc.history || []).length}`);
+    }
+  } else if (col === 'cashflows') {
+    if (Number(localDoc.amount ?? 0) !== Number(cloudDoc.amount ?? 0)) {
+      changes.push(`Amount: Local ${fmtRs(localDoc.amount)} vs Cloud ${fmtRs(cloudDoc.amount)}`);
+    }
+    if (localDoc.title !== cloudDoc.title) changes.push('Title modified');
+  }
+
+  if (changes.length === 0) {
+    const cLocal = canonicalizeValue(localDoc);
+    const cCloud = canonicalizeValue(cloudDoc);
+    const allKeys = new Set([...Object.keys(cLocal), ...Object.keys(cCloud)]);
+    const diffFields = [];
+    for (const k of allKeys) {
+      if (k === 'updatedAt' || k === 'createdAt') continue;
+      if (JSON.stringify(cLocal[k]) !== JSON.stringify(cCloud[k])) diffFields.push(k);
+    }
+    if (diffFields.length > 0) {
+      changes.push(`Changed: ${diffFields.slice(0, 4).join(', ')}${diffFields.length > 4 ? '…' : ''}`);
+    } else {
+      changes.push('Timestamp differs');
+    }
+  }
+  return changes;
+}
+
+// 1b. GET /api/sync/compare — Detailed side-by-side comparison between Local DB and Cloud Atlas
+router.get('/compare', authMiddleware, async (req, res) => {
+  try {
+    const comparison = await withCloudConnection(async (cloudConn) => {
+      const collections = {};
+      const totals = {
+        localTotal: 0,
+        cloudTotal: 0,
+        onlyOnLocal: 0,
+        onlyOnCloud: 0,
+        modified: 0,
+        localNewer: 0,
+        cloudNewer: 0,
+        matched: 0,
+      };
+
+      const DETAIL_LIMIT = 100;
+
+      for (const { model, col } of SYNC_COLLECTIONS) {
+        const [localDocs, cloudDocs] = await Promise.all([
+          model.find().lean(),
+          cloudConn.collection(col).find().toArray(),
+        ]);
+
+        const localMap = new Map(localDocs.map((d) => [String(d._id), d]));
+        const cloudMap = new Map(cloudDocs.map((d) => [String(d._id), d]));
+
+        const onlyLocalItems = [];
+        const onlyCloudItems = [];
+        const modifiedItems = [];
+
+        let onlyOnLocal = 0;
+        let onlyOnCloud = 0;
+        let modified = 0;
+        let localNewer = 0;
+        let cloudNewer = 0;
+        let matched = 0;
+
+        for (const [id, lDoc] of localMap.entries()) {
+          const cDoc = cloudMap.get(id);
+          if (!cDoc) {
+            onlyOnLocal++;
+            if (onlyLocalItems.length < DETAIL_LIMIT) {
+              onlyLocalItems.push(summarizeRecord(col, lDoc));
+            }
+          } else {
+            const normL = canonicalizeValue(lDoc);
+            const normC = canonicalizeValue(cDoc);
+            delete normL.updatedAt;
+            delete normC.updatedAt;
+
+            if (JSON.stringify(normL) === JSON.stringify(normC)) {
+              matched++;
+            } else {
+              modified++;
+              const lTime = new Date(lDoc.updatedAt || lDoc.createdAt || 0).getTime();
+              const cTime = new Date(cDoc.updatedAt || cDoc.createdAt || 0).getTime();
+              const newerSide = lTime > cTime ? 'local' : cTime > lTime ? 'cloud' : 'equal';
+              if (newerSide === 'local') localNewer++;
+              else if (newerSide === 'cloud') cloudNewer++;
+
+              if (modifiedItems.length < DETAIL_LIMIT) {
+                const summary = summarizeRecord(col, lTime >= cTime ? lDoc : cDoc);
+                modifiedItems.push({
+                  ...summary,
+                  newerSide,
+                  localUpdatedAt: lDoc.updatedAt || lDoc.createdAt || null,
+                  cloudUpdatedAt: cDoc.updatedAt || cDoc.createdAt || null,
+                  changes: describeFieldChanges(col, lDoc, cDoc),
+                });
+              }
+            }
+          }
+        }
+
+        for (const [id, cDoc] of cloudMap.entries()) {
+          if (!localMap.has(id)) {
+            onlyOnCloud++;
+            if (onlyCloudItems.length < DETAIL_LIMIT) {
+              onlyCloudItems.push(summarizeRecord(col, cDoc));
+            }
+          }
+        }
+
+        collections[col] = {
+          label: COLLECTION_META[col]?.label || col,
+          localCount: localDocs.length,
+          cloudCount: cloudDocs.length,
+          onlyOnLocal,
+          onlyOnCloud,
+          modified,
+          localNewer,
+          cloudNewer,
+          matched,
+          inSync: onlyOnLocal === 0 && onlyOnCloud === 0 && modified === 0,
+          onlyLocalItems,
+          onlyCloudItems,
+          modifiedItems,
+        };
+
+        totals.localTotal += localDocs.length;
+        totals.cloudTotal += cloudDocs.length;
+        totals.onlyOnLocal += onlyOnLocal;
+        totals.onlyOnCloud += onlyOnCloud;
+        totals.modified += modified;
+        totals.localNewer += localNewer;
+        totals.cloudNewer += cloudNewer;
+        totals.matched += matched;
+      }
+
+      return {
+        checkedAt: new Date().toISOString(),
+        totals: {
+          ...totals,
+          totalDifferences: totals.onlyOnLocal + totals.onlyOnCloud + totals.modified,
+          inSync: totals.onlyOnLocal === 0 && totals.onlyOnCloud === 0 && totals.modified === 0,
+        },
+        collections,
+      };
+    });
+
+    res.json(comparison);
+  } catch (err) {
+    console.error('[SYNC COMPARE ERROR]', err);
+    res.status(500).json({
+      message: 'Could not reach Cloud Atlas to compare differences.',
+      error: err.message,
+    });
   }
 });
 
@@ -287,12 +656,11 @@ router.post('/pull', authMiddleware, async (req, res) => {
 router.post('/two-way', authMiddleware, async (req, res) => {
   try {
     // 1. Pull changes from cloud first
-    const pullStats = await withCloudConnection(async (cloudConn) => {
+    const pullDetails = await withCloudConnection(async (cloudConn) => {
       const stats = {};
       for (const { model, col, uniqueField } of SYNC_COLLECTIONS) {
         const cloudDocs = await cloudConn.collection(col).find().toArray();
-        const r = await syncDocsIntoTarget(cloudDocs, model, uniqueField);
-        stats[col] = r.total;
+        stats[col] = await syncDocsIntoTarget(cloudDocs, model, uniqueField);
       }
       return stats;
     });
@@ -301,22 +669,26 @@ router.post('/two-way', authMiddleware, async (req, res) => {
     const uploadedImages = await uploadPendingLocalImages();
 
     // 3. Push local changes to Cloud Atlas
-    const pushStats = await withCloudConnection(async (cloudConn) => {
+    const pushDetails = await withCloudConnection(async (cloudConn) => {
       const stats = {};
       for (const { model, col, uniqueField } of SYNC_COLLECTIONS) {
         const localDocs = await model.find().lean();
-        const r = await syncDocsIntoTarget(localDocs, cloudConn.collection(col), uniqueField);
-        stats[col] = r.total;
+        stats[col] = await syncDocsIntoTarget(localDocs, cloudConn.collection(col), uniqueField);
       }
       return stats;
     });
 
-    const meta = saveSyncMeta('TWO_WAY', { pullStats, pushStats, uploadedImages });
+    const pullStats = Object.fromEntries(Object.entries(pullDetails).map(([k, v]) => [k, v.total]));
+    const pushStats = Object.fromEntries(Object.entries(pushDetails).map(([k, v]) => [k, v.total]));
+
+    const meta = saveSyncMeta('TWO_WAY', { pullStats, pushStats, pullDetails, pushDetails, uploadedImages });
 
     res.json({
       message: 'Two-way sync completed successfully! Both Local & Cloud are completely up to date.',
       pullStats,
       pushStats,
+      pullDetails,
+      pushDetails,
       uploadedImages,
       lastSyncedAt: meta.lastSyncedAt,
     });

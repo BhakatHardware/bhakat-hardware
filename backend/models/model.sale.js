@@ -21,10 +21,40 @@ const saleItemSchema = new mongoose.Schema({
   taxableAmount: { type: Number, default: 0 },
   gstAmount: { type: Number, default: 0 },
 
+  // Return & replacement tracking
+  returnedQuantity: { type: Number, default: 0 },
+  isReplacement: { type: Boolean, default: false },
+
   // Computed profit for this line item
   totalRevenue: { type: Number, required: true },
   totalCost: { type: Number, default: 0 },
   profit: { type: Number, default: 0 },
+});
+
+const replacementRecordSchema = new mongoose.Schema({
+  date: { type: Date, default: Date.now },
+  note: { type: String, default: '', trim: true },
+  returnedItems: [{
+    productName: String,
+    unit: String,
+    quantity: Number,
+    rate: Number,
+    amount: Number,
+    restocked: { type: Boolean, default: true },
+  }],
+  replacementItems: [{
+    productName: String,
+    unit: String,
+    quantity: Number,
+    rate: Number,
+    amount: Number,
+  }],
+  returnedValue: { type: Number, default: 0 },
+  replacementValue: { type: Number, default: 0 },
+  extraPaid: { type: Number, default: 0 },
+  extraPaymentMode: { type: String, default: 'Cash' },
+  creditIssued: { type: Number, default: 0 },
+  creditRedeemed: { type: Number, default: 0 },
 });
 
 const saleSchema = new mongoose.Schema({
@@ -35,6 +65,7 @@ const saleSchema = new mongoose.Schema({
 
   // Totals
   subtotal: { type: Number, required: true },
+  discount: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true },
   totalTaxableAmount: { type: Number, default: 0 },
   totalGstAmount: { type: Number, default: 0 },
@@ -51,8 +82,17 @@ const saleSchema = new mongoose.Schema({
     enum: ['Paid', 'Partial', 'Pending'],
     default: 'Paid'
   },
+  payLater: { type: Boolean, default: false },
   amountPaid: { type: Number, default: 0 },
   amountDue: { type: Number, default: 0 },
+  amountPayableToCustomer: { type: Number, default: 0 },
+  customerBalanceNote: { type: String, default: '', trim: true },
+
+  // No-cash-refund exchange / store credit carried on customer's name
+  storeCreditBalance: { type: Number, default: 0 },
+  appliedStoreCredit: { type: Number, default: 0 },
+  appliedCreditInvoice: { type: String, default: '' },
+  replacements: [replacementRecordSchema],
 
   note: { type: String, default: '' },
   saleDate: { type: Date, default: Date.now },

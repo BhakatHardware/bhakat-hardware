@@ -18,7 +18,8 @@ import {
   printThermalReceiptIframe,
 } from '../../utils/thermalPrinter';
 
-const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const fmtNum = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const fmtDate = (d) =>
   (d ? new Date(d) : new Date()).toLocaleString('en-IN', {
     day: '2-digit',
@@ -175,43 +176,45 @@ export function ThermalPrintModal({
 
       return (
         <>
-          <div className="center bold" style={{ marginBottom: 4 }}>CUSTOMER LEDGER STATEMENT</div>
-          <div className="hr-dashed" />
-          <div><b>Customer:</b> {data.customerName}</div>
-          {data.contactNumber && <div><b>Mobile:</b> {data.contactNumber}</div>}
-          <div className="flex-row"><span>Date:</span><span>{fmtDate(data.updatedAt || data.createdAt)}</span></div>
-          <div className="flex-row"><span>Status:</span><span className="bold">{data.status || 'Pending'}</span></div>
+          <div className="doc-title">CUSTOMER LEDGER STATEMENT</div>
+          <div className="meta-list">
+            <div><b>Customer:</b> {data.customerName}</div>
+            {data.contactNumber && <div><b>Mobile:</b> {data.contactNumber}</div>}
+            <div className="flex-row"><span>Record Date:</span><span>{fmtDate(data.date || data.createdAt)}</span></div>
+            {data.updatedAt && data.updatedAt !== data.createdAt && (
+              <div className="flex-row"><span>Last Updated:</span><span>{fmtDate(data.updatedAt)}</span></div>
+            )}
+            <div className="flex-row"><span>Account Status:</span><span className="bold">{data.status || 'Pending'}</span></div>
+          </div>
+
           {data.description && (
-            <>
-              <div className="hr-dashed" />
-              <div className="bold small">Items / Particulars:</div>
+            <div className="section-block" style={{ borderTop: 'none', paddingTop: 0, marginTop: 0 }}>
+              <div className="section-title">Particulars / Items Taken</div>
               <div className="small">{data.description}</div>
-            </>
+            </div>
           )}
+
           {history.length > 0 && (
-            <>
-              <div className="hr-dashed" />
-              <div className="bold small">Payment History:</div>
+            <div className="section-block">
+              <div className="section-title">Payment History ({history.length})</div>
               {history.map((h, i) => (
                 <div key={i} className="flex-row small">
-                  <span>{h.date ? new Date(h.date).toLocaleDateString('en-IN') : ''} {h.note ? `(${h.note})` : ''}</span>
-                  <span>{fmt(h.amountPaid)}</span>
+                  <span>{i + 1}. {h.date ? new Date(h.date).toLocaleDateString('en-IN') : '-'}{h.note ? ` - ${h.note}` : ''}</span>
+                  <span className="bold">{fmt(h.amountPaid)}</span>
                 </div>
               ))}
-            </>
+            </div>
           )}
-          <div className="hr-solid" />
-          {totalPaid > 0 && (
-            <>
-              <div className="flex-row small"><span>Total Billed:</span><span>{fmt(originalTotal)}</span></div>
-              <div className="flex-row small"><span>Total Paid:</span><span>{fmt(totalPaid)}</span></div>
-            </>
-          )}
-          <div className="flex-row grand-total">
-            <span>BALANCE DUE:</span>
-            <span>{fmt(data.amountDue || 0)}</span>
+
+          <div className="section-block total-block-top" style={{ marginTop: 8 }}>
+            <div className="flex-row small"><span>Total Billed / Principal:</span><span>{fmt(originalTotal)}</span></div>
+            <div className="flex-row small"><span>Total Paid Till Date:</span><span>{fmt(totalPaid)}</span></div>
+            <div className="grand-total" style={{ marginTop: 4 }}>
+              <span>BALANCE DUE:</span>
+              <span>{fmt(data.amountDue || 0)}</span>
+            </div>
           </div>
-          <div className="hr-solid" />
+
           <div className="center small" style={{ marginTop: 4 }}>
             {Number(data.amountDue) > 0 ? 'Please clear remaining balance at your earliest.' : 'Account Settled. Thank you!'}
           </div>
@@ -220,22 +223,29 @@ export function ThermalPrintModal({
     }
 
     if (type === 'ledger_all') {
-      const pending = (Array.isArray(data) ? data : []).filter((d) => Number(d.amountDue) > 0);
-      const grandTotal = pending.reduce((s, d) => s + Number(d.amountDue || 0), 0);
+      const debitList = Array.isArray(data) ? data : (data?.debits || []);
+      const creditList = Array.isArray(data) ? [] : (data?.credits || []);
+      const pending = debitList.filter((d) => Number(d.amountDue) > 0);
+      const credits = creditList.filter((c) => Number(c.creditAmount) > 0);
+      const grandTotalDebit = pending.reduce((s, d) => s + Number(d.amountDue || 0), 0);
+      const grandTotalCredit = credits.reduce((s, c) => s + Number(c.creditAmount || 0), 0);
 
       return (
         <>
-          <div className="center bold" style={{ marginBottom: 2 }}>PENDING MARKET DUES LEDGER</div>
-          <div className="center small" style={{ marginBottom: 4 }}>{fmtDate(new Date())}</div>
-          <div className="hr-dashed" />
+          <div className="doc-title">CUSTOMER DUES &amp; CREDITS SUMMARY</div>
+          <div className="center small" style={{ marginBottom: 6 }}>Printed: {fmtDate(new Date())}</div>
+
+          <div className="section-title">
+            Debit Remaining - Customer Owes Shop ({pending.length})
+          </div>
           {pending.length === 0 ? (
-            <div className="center small" style={{ padding: '8px 0' }}>No pending dues!</div>
+            <div className="center small" style={{ padding: '4px 0' }}>No pending customer debits.</div>
           ) : (
             <table className="item-table">
               <thead>
                 <tr>
-                  <th>Customer</th>
-                  <th className="num">Due</th>
+                  <th>Customer / Details</th>
+                  <th className="num">Due Amt</th>
                 </tr>
               </thead>
               <tbody>
@@ -243,7 +253,12 @@ export function ThermalPrintModal({
                   <tr key={d._id || idx}>
                     <td className="item-name">
                       {idx + 1}. {d.customerName}
-                      {d.contactNumber && <div className="small" style={{ fontWeight: 400 }}>{d.contactNumber}</div>}
+                      {(d.contactNumber || d.reference) && (
+                        <div className="item-sub">
+                          {[d.contactNumber ? `Ph: ${d.contactNumber}` : '', d.reference || ''].filter(Boolean).join(' | ')}
+                        </div>
+                      )}
+                      {d.details && <div className="item-sub">{d.details}</div>}
                     </td>
                     <td className="num bold">{fmt(d.amountDue)}</td>
                   </tr>
@@ -251,13 +266,61 @@ export function ThermalPrintModal({
               </tbody>
             </table>
           )}
-          <div className="hr-solid" />
-          <div className="flex-row grand-total">
-            <span>TOTAL DUE:</span>
-            <span>{fmt(grandTotal)}</span>
+          <div className="flex-row bold small" style={{ marginTop: 4 }}>
+            <span>Total Debit Due ({pending.length}):</span>
+            <span>{fmt(grandTotalDebit)}</span>
           </div>
-          <div className="flex-row small"><span>Pending Customers:</span><span>{pending.length}</span></div>
-          <div className="hr-solid" />
+
+          {credits.length > 0 && (
+            <div className="section-block" style={{ borderTop: '1px dashed #000', marginTop: 6 }}>
+              <div className="section-title">
+                Credit Remaining - Customer Credit ({credits.length})
+              </div>
+              <table className="item-table">
+                <thead>
+                  <tr>
+                    <th>Customer / Credit Type</th>
+                    <th className="num">Credit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {credits.map((c, idx) => (
+                    <tr key={c._id || idx}>
+                      <td className="item-name">
+                        {idx + 1}. {c.customerName}
+                        {(c.contactNumber || c.reference || c.creditType) && (
+                          <div className="item-sub">
+                            {[c.contactNumber ? `Ph: ${c.contactNumber}` : '', c.reference || '', c.creditType || '']
+                              .filter(Boolean)
+                              .join(' | ')}
+                          </div>
+                        )}
+                        {c.details && <div className="item-sub">{c.details}</div>}
+                      </td>
+                      <td className="num bold">{fmt(c.creditAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="flex-row bold small" style={{ marginTop: 4 }}>
+                <span>Total Credit Held ({credits.length}):</span>
+                <span>{fmt(grandTotalCredit)}</span>
+              </div>
+            </div>
+          )}
+
+          <div className="total-block-top" style={{ marginTop: 6 }}>
+            <div className="flex-row small"><span>Total Debit Receivable:</span><span>{fmt(grandTotalDebit)}</span></div>
+            <div className="flex-row small"><span>Less Total Credit Held:</span><span>-{fmt(grandTotalCredit)}</span></div>
+            <div className="grand-total" style={{ marginTop: 3 }}>
+              <span>NET MARKET BALANCE:</span>
+              <span>{fmt(grandTotalDebit - grandTotalCredit)}</span>
+            </div>
+            <div className="flex-row small" style={{ marginTop: 2 }}>
+              <span>Open Debits: {pending.length}</span>
+              <span>Open Credits: {credits.length}</span>
+            </div>
+          </div>
         </>
       );
     }
@@ -265,53 +328,85 @@ export function ThermalPrintModal({
     if (type === 'cashflow') {
       const summary = data.summary || {};
       const entries = data.entries || [];
+      const totalIn = Number(summary.cashIn || 0) + Number(summary.cashDeposit || 0);
+      const totalOut = Number(summary.cashOut || 0) + Number(summary.cashWithdraw || 0);
+
       return (
         <>
-          <div className="center bold" style={{ marginBottom: 2 }}>DAILY CASHFLOW SUMMARY</div>
-          <div className="center small" style={{ marginBottom: 4 }}>{data.dateLabel || fmtDate(new Date())}</div>
-          <div className="hr-dashed" />
-          <div className="flex-row small"><span>Cash In (+):</span><span className="bold">{fmt(summary.cashIn || 0)}</span></div>
-          <div className="flex-row small"><span>Cash Deposit (+):</span><span className="bold">{fmt(summary.cashDeposit || 0)}</span></div>
-          <div className="flex-row small"><span>Cash Out (-):</span><span className="bold">{fmt(summary.cashOut || 0)}</span></div>
-          <div className="flex-row small"><span>Cash Withdraw (-):</span><span className="bold">{fmt(summary.cashWithdraw || 0)}</span></div>
-          <div className="hr-solid" />
-          <div className="flex-row grand-total">
-            <span>NET CASH BAL:</span>
-            <span>{fmt(summary.netBalance || 0)}</span>
+          <div className="doc-title">DAILY CASHFLOW REPORT</div>
+          <div className="meta-list">
+            <div className="flex-row"><span>Period:</span><span className="bold">{data.dateLabel || fmtDate(new Date())}</span></div>
+            <div className="flex-row"><span>Printed:</span><span>{fmtDate(new Date())}</span></div>
           </div>
-          {Number(summary.nonCashSales) > 0 && (
-            <div className="flex-row small"><span>UPI / Non-Cash Sales:</span><span>{fmt(summary.nonCashSales)}</span></div>
-          )}
+
+          <div className="section-title">Cash Summary</div>
+          <div className="flex-row small"><span>Cash In (Sales / Collection):</span><span>+{fmt(summary.cashIn || 0)}</span></div>
+          <div className="flex-row small"><span>Owner Cash Deposit:</span><span>+{fmt(summary.cashDeposit || 0)}</span></div>
+          <div className="flex-row small bold"><span>Total Cash Added:</span><span>{fmt(totalIn)}</span></div>
+
+          <div className="flex-row small" style={{ marginTop: 6 }}><span>Cash Out (Wages / Expense):</span><span>-{fmt(summary.cashOut || 0)}</span></div>
+          <div className="flex-row small"><span>Owner Cash Withdraw:</span><span>-{fmt(summary.cashWithdraw || 0)}</span></div>
+          <div className="flex-row small bold"><span>Total Cash Deducted:</span><span>{fmt(totalOut)}</span></div>
+
+          <div className="total-block-top" style={{ marginTop: 6 }}>
+            <div className="grand-total">
+              <span>NET CASH IN DRAWER:</span>
+              <span>{fmt(summary.netBalance || 0)}</span>
+            </div>
+            {Number(summary.nonCashSales) > 0 && (
+              <div className="flex-row small" style={{ marginTop: 2 }}>
+                <span>UPI / Non-Cash Collections:</span>
+                <span className="bold">{fmt(summary.nonCashSales)}</span>
+              </div>
+            )}
+          </div>
+
           {entries.length > 0 && (
-            <>
-              <div className="hr-dashed" />
-              <div className="bold small" style={{ marginBottom: 3 }}>Entries ({entries.length}):</div>
-              {entries.slice(0, 25).map((e, idx) => (
-                <div key={e._id || idx} className="flex-row small" style={{ marginBottom: 2 }}>
-                  <span style={{ paddingRight: 6 }}>{e.type}: {e.title}</span>
-                  <span className="bold">{e.direction === 'in' ? '+' : '-'}{fmt(e.amount)}</span>
+            <div className="section-block" style={{ borderTop: 'none', paddingTop: 0 }}>
+              <div className="section-title">Cashflow Entries ({entries.length})</div>
+              {entries.slice(0, 35).map((e, idx) => (
+                <div key={e._id || idx} style={{ marginBottom: 3 }}>
+                  <div className="flex-row small">
+                    <span style={{ paddingRight: 6 }}>{idx + 1}. [{e.type}] {e.title}</span>
+                    <span className="bold" style={{ whiteSpace: 'nowrap' }}>{e.direction === 'in' ? '+' : '-'}{fmt(e.amount)}</span>
+                  </div>
+                  {(e.entryDate || e.createdAt || e.note) && (
+                    <div className="item-sub" style={{ paddingLeft: 10 }}>
+                      {[e.entryDate || e.createdAt ? fmtDate(e.entryDate || e.createdAt) : '', e.note || '']
+                        .filter(Boolean)
+                        .join(' | ')}
+                    </div>
+                  )}
                 </div>
               ))}
-            </>
+            </div>
           )}
         </>
       );
     }
 
     if (type === 'purchase') {
+      const totalQty = (data.items || []).reduce((s, it) => s + Number(it.quantity || 0), 0);
+      const shipping = Number(data.shippingCost || 0);
+      const subtotal = Number(data.subtotal ?? Number(data.totalAmount || 0) - shipping);
+
       return (
         <>
-          <div className="center bold" style={{ marginBottom: 4 }}>SUPPLIER PURCHASE VOUCHER</div>
-          <div className="hr-dashed" />
-          <div className="flex-row"><span>Pur No:</span><span className="bold">{data.purchaseNumber || 'N/A'}</span></div>
-          <div className="flex-row"><span>Date:</span><span>{fmtDate(data.purchaseDate || data.createdAt)}</span></div>
-          <div><b>Supplier:</b> {data.supplierName || 'Walk-in Supplier'}</div>
-          {data.supplierInvoiceNo && <div><b>Bill#:</b> {data.supplierInvoiceNo}</div>}
-          <div className="hr-dashed" />
+          <div className="doc-title">SUPPLIER PURCHASE VOUCHER</div>
+          <div className="meta-list">
+            <div className="flex-row">
+              <span>Pur No: <b>{data.purchaseNumber || 'N/A'}</b></span>
+              <span>{fmtDate(data.purchaseDate || data.createdAt)}</span>
+            </div>
+            <div><b>Supplier:</b> {data.supplierName || 'Walk-in Supplier'}</div>
+            {data.supplierPhone && <div><b>Mobile:</b> {data.supplierPhone}</div>}
+            {data.supplierInvoiceNo && <div><b>Supplier Inv#:</b> {data.supplierInvoiceNo}</div>}
+          </div>
+
           <table className="item-table">
             <thead>
               <tr>
-                <th>Item</th>
+                <th>Item Description</th>
                 <th className="num">Qty</th>
                 <th className="num">Cost</th>
                 <th className="num">Total</th>
@@ -321,25 +416,58 @@ export function ThermalPrintModal({
               {(data.items || []).map((item, idx) => (
                 <tr key={idx}>
                   <td className="item-name">{idx + 1}. {item.productName}</td>
-                  <td className="num">{item.quantity}</td>
-                  <td className="num">{Number(item.purchasePrice || 0).toLocaleString('en-IN')}</td>
-                  <td className="num bold">{Number(item.totalCost ?? item.quantity * item.purchasePrice).toLocaleString('en-IN')}</td>
+                  <td className="num">{fmtNum(item.quantity)}{item.unit ? ` ${item.unit}` : ''}</td>
+                  <td className="num">{fmtNum(item.purchasePrice)}</td>
+                  <td className="num bold">{fmtNum(item.totalCost ?? Number(item.quantity || 0) * Number(item.purchasePrice || 0))}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="hr-solid" />
-          {Number(data.shippingCost) > 0 && (
-            <div className="flex-row small"><span>Freight/Shipping:</span><span>{fmt(data.shippingCost)}</span></div>
-          )}
-          <div className="flex-row grand-total">
-            <span>TOTAL COST:</span>
-            <span>{fmt(data.totalAmount)}</span>
-          </div>
+
           <div className="hr-dashed" />
-          <div className="flex-row small"><span>Payment:</span><span>{data.paymentMode} ({data.paymentStatus})</span></div>
+          <div className="flex-row small">
+            <span>Total Items: <b>{(data.items || []).length}</b></span>
+            <span>Total Qty: <b>{fmtNum(totalQty)}</b></span>
+          </div>
+
+          {shipping > 0 && (
+            <>
+              <div className="flex-row small" style={{ marginTop: 2 }}>
+                <span>Items Subtotal:</span>
+                <span>{fmt(subtotal)}</span>
+              </div>
+              <div className="flex-row small">
+                <span>Shipping / Freight:</span>
+                <span>{fmt(shipping)}</span>
+              </div>
+            </>
+          )}
+
+          <div className="total-block">
+            <div className="grand-total">
+              <span>TOTAL PURCHASE COST:</span>
+              <span>{fmt(data.totalAmount)}</span>
+            </div>
+          </div>
+
+          <div className="flex-row small">
+            <span>Payment Mode:</span>
+            <span className="bold">{data.paymentMode || 'Cash'} ({data.paymentStatus || 'Paid'})</span>
+          </div>
+          {data.amountPaid !== undefined && (
+            <div className="flex-row small">
+              <span>Amount Paid:</span>
+              <span>{fmt(data.amountPaid)}</span>
+            </div>
+          )}
           {Number(data.amountDue) > 0 && (
-            <div className="flex-row bold small"><span>Balance Due:</span><span>{fmt(data.amountDue)}</span></div>
+            <div className="flex-row bold small">
+              <span>Balance Due to Supplier:</span>
+              <span>{fmt(data.amountDue)}</span>
+            </div>
+          )}
+          {data.note && (
+            <div className="notice-line" style={{ marginTop: 4 }}><b>Note:</b> {data.note}</div>
           )}
         </>
       );
@@ -365,72 +493,258 @@ export function ThermalPrintModal({
     const cgst = Number((finalGst / 2).toFixed(2));
     const sgst = Number((finalGst - cgst).toFixed(2));
 
+    const grossSubtotal = Number(data.subtotal ?? Number(data.totalAmount || 0) + Number(data.discount || 0));
+    const discountAmt = Number(data.discount || 0);
+    const billTotal = Number(data.totalAmount || 0);
+    const appliedCredit = Number(data.appliedStoreCredit || 0);
+    const netPayable = Number(Math.max(0, billTotal - appliedCredit).toFixed(2));
+    const dueAmt = Number(data.amountDue || 0);
+    const payableCust = Number(data.amountPayableToCustomer || 0);
+    const storeCredit = Number(data.storeCreditBalance || 0);
+    const isPayLater = Boolean(data.payLater) || data.paymentStatus === 'Pending' || dueAmt > 0;
+    const statusDesc =
+      data.paymentStatus === 'Pending' && isPayLater
+        ? 'Pay Later (Pending)'
+        : data.paymentStatus === 'Partial'
+        ? 'Partial Payment'
+        : data.paymentStatus || 'Paid in Full';
+    const paidAmt =
+      data.amountPaid !== undefined
+        ? Number(data.amountPaid)
+        : data.paymentStatus === 'Pending'
+        ? 0
+        : netPayable;
+
     return (
       <>
-        <div className="center bold" style={{ letterSpacing: '0.5px', marginBottom: 4 }}>RETAIL BILL / CASH MEMO</div>
-        <div className="hr-dashed" />
-        <div className="flex-row"><span>Bill No:</span><span className="bold">{data.invoiceNumber || 'N/A'}</span></div>
-        <div className="flex-row"><span>Date:</span><span>{fmtDate(data.saleDate || data.createdAt)}</span></div>
-        <div><b>Customer:</b> {data.customerName || 'Walk-in Customer'}</div>
-        {data.customerPhone && <div><b>Mobile:</b> {data.customerPhone}</div>}
-        <div className="hr-dashed" />
+        <div className="doc-title">{finalGst > 0 ? 'TAX INVOICE / CASH MEMO' : 'RETAIL BILL / CASH MEMO'}</div>
+        <div className="meta-list">
+          <div className="flex-row">
+            <span>Bill No: <b>{data.invoiceNumber || 'N/A'}</b></span>
+            <span>{fmtDate(data.saleDate || data.createdAt)}</span>
+          </div>
+          <div><b>Customer:</b> {data.customerName || 'Walk-in Customer'}</div>
+          {data.customerPhone && <div><b>Mobile:</b> {data.customerPhone}</div>}
+        </div>
+
         <table className="item-table">
           <thead>
             <tr>
-              <th>Item</th>
+              <th>Item Description</th>
               <th className="num">Qty</th>
               <th className="num">Rate</th>
               <th className="num">Amt</th>
             </tr>
           </thead>
           <tbody>
-            {(data.items || []).map((item, idx) => (
-              <tr key={idx}>
-                <td className="item-name">
-                  {idx + 1}. {item.productName}
-                  {item.dimensionNote && (
-                    <div className="small" style={{ fontWeight: 400 }}>[{item.dimensionNote}]</div>
-                  )}
-                  {item.gstIncluded && Number(item.gstRate) > 0 && (
-                    <div className="small" style={{ fontWeight: 400 }}>({item.gstRate}% GST Incl.)</div>
-                  )}
-                </td>
-                <td className="num">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</td>
-                <td className="num">{Number(item.sellingPrice || 0).toLocaleString('en-IN')}</td>
-                <td className="num bold">{Number(item.totalRevenue ?? item.quantity * item.sellingPrice).toLocaleString('en-IN')}</td>
-              </tr>
-            ))}
+            {(data.items || []).map((item, idx) => {
+              const qty = Number(item.quantity || 0);
+              const rate = Number(item.sellingPrice || 0);
+              const rev = Number(item.totalRevenue ?? qty * rate);
+              const gstRate = item.gstIncluded ? Number(item.gstRate || 0) : 0;
+              const itemTaxable =
+                gstRate > 0
+                  ? item.taxableAmount !== undefined
+                    ? Number(item.taxableAmount)
+                    : Number((rev / (1 + gstRate / 100)).toFixed(2))
+                  : rev;
+              const itemGst =
+                gstRate > 0
+                  ? item.gstAmount !== undefined
+                    ? Number(item.gstAmount)
+                    : Number((rev - itemTaxable).toFixed(2))
+                  : 0;
+
+              return (
+                <tr key={idx}>
+                  <td className="item-name">
+                    {idx + 1}. {item.productName}
+                    {item.dimensionNote && (
+                      <div className="item-sub">Size/Spec: {item.dimensionNote}</div>
+                    )}
+                    {gstRate > 0 && (
+                      <div className="item-sub">
+                        Incl. {gstRate}% GST (Taxable {fmtNum(itemTaxable)} + Tax {fmtNum(itemGst)})
+                      </div>
+                    )}
+                    {item.isReplacement && (
+                      <div className="item-sub bold">Replacement Item (Issued in Exchange)</div>
+                    )}
+                    {Number(item.returnedQuantity) > 0 && (
+                      <div className="item-sub bold">
+                        Returned Qty: {fmtNum(item.returnedQuantity)} {item.unit || ''} (Val: {fmt(Number(item.returnedQuantity) * rate)})
+                      </div>
+                    )}
+                  </td>
+                  <td className="num">{fmtNum(qty)}{item.unit ? ` ${item.unit}` : ''}</td>
+                  <td className="num">{fmtNum(rate)}</td>
+                  <td className="num bold">{fmtNum(rev)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
+
         <div className="hr-dashed" />
         <div className="flex-row small">
-          <span>Items: {(data.items || []).length}</span>
-          <span>Total Qty: {totalQty}</span>
+          <span>Total Items: <b>{(data.items || []).length}</b></span>
+          <span>Total Qty: <b>{fmtNum(totalQty)}</b></span>
         </div>
+
+        {(discountAmt > 0 || appliedCredit > 0 || finalGst > 0) && (
+          <div className="flex-row small" style={{ marginTop: 2 }}>
+            <span>Gross Subtotal:</span>
+            <span>{fmt(grossSubtotal)}</span>
+          </div>
+        )}
+        {discountAmt > 0 && (
+          <div className="flex-row small bold">
+            <span>Less Discount:</span>
+            <span>-{fmt(discountAmt)}</span>
+          </div>
+        )}
+
         {finalGst > 0 && (
-          <>
-            <div className="hr-dashed" />
-            <div className="bold small">GST BREAKUP (INCLUDED IN RATE)</div>
+          <div className="section-block">
+            <div className="section-title">GST Tax Breakup (Inclusive in Rate)</div>
             <div className="flex-row small"><span>Taxable Value:</span><span>{fmt(finalTaxable)}</span></div>
-            <div className="flex-row small"><span>CGST (Incl.):</span><span>{fmt(cgst)}</span></div>
-            <div className="flex-row small"><span>SGST (Incl.):</span><span>{fmt(sgst)}</span></div>
+            <div className="flex-row small"><span>CGST (Included):</span><span>{fmt(cgst)}</span></div>
+            <div className="flex-row small"><span>SGST (Included):</span><span>{fmt(sgst)}</span></div>
             <div className="flex-row small bold"><span>Total GST Included:</span><span>{fmt(finalGst)}</span></div>
-          </>
+          </div>
         )}
-        <div className="hr-solid" />
-        <div className="flex-row grand-total">
-          <span>{finalGst > 0 ? 'TOTAL (INCL GST):' : 'GRAND TOTAL:'}</span>
-          <span>{fmt(data.totalAmount)}</span>
+
+        <div className="total-block">
+          {appliedCredit > 0 ? (
+            <>
+              <div className="flex-row small">
+                <span>Bill Total{finalGst > 0 ? ' (Incl. GST)' : ''}:</span>
+                <span>{fmt(billTotal)}</span>
+              </div>
+              <div className="flex-row small bold">
+                <span>Less Credit ({data.appliedCreditInvoice || 'Old Bill'}):</span>
+                <span>-{fmt(appliedCredit)}</span>
+              </div>
+              <div className="grand-total" style={{ marginTop: 3 }}>
+                <span>NET PAYABLE:</span>
+                <span>{fmt(netPayable)}</span>
+              </div>
+            </>
+          ) : (
+            <div className="grand-total">
+              <span>{finalGst > 0 ? 'TOTAL (INCL. GST):' : 'GRAND TOTAL:'}</span>
+              <span>{fmt(billTotal)}</span>
+            </div>
+          )}
         </div>
-        <div className="hr-solid" />
-        <div className="flex-row small"><span>Payment:</span><span>{data.paymentMode || 'Cash'} ({data.paymentStatus || 'Paid'})</span></div>
-        {Number(data.amountPaid) > 0 && Number(data.amountDue) > 0 && (
-          <div className="flex-row small"><span>Amount Paid:</span><span>{fmt(data.amountPaid)}</span></div>
+
+        <div className="section-block" style={{ borderTop: 'none', paddingTop: 0 }}>
+          <div className="section-title">Payment &amp; Balance Details</div>
+          <div className="flex-row small"><span>Payment Mode:</span><span>{data.paymentMode || 'Cash'}</span></div>
+          <div className="flex-row small"><span>Payment Status:</span><span className="bold">{statusDesc}</span></div>
+          <div className="flex-row small"><span>Amount Paid:</span><span className="bold">{fmt(paidAmt)}</span></div>
+
+          {dueAmt > 0 ? (
+            <>
+              <div className="flex-row small bold" style={{ marginTop: 2 }}>
+                <span>Customer Due (Pay Later):</span>
+                <span>{fmt(dueAmt)}</span>
+              </div>
+              <div className="notice-line" style={{ marginTop: 1 }}>
+                Remaining due on customer account. Please settle later.
+              </div>
+            </>
+          ) : data.payLater && data.paymentStatus === 'Pending' ? (
+            <>
+              <div className="flex-row small bold" style={{ marginTop: 2 }}>
+                <span>Customer Due (Pay Later):</span>
+                <span>{fmt(netPayable)}</span>
+              </div>
+              <div className="notice-line" style={{ marginTop: 1 }}>
+                Full bill amount pending on customer account.
+              </div>
+            </>
+          ) : null}
+
+          {payableCust > 0 && (
+            <>
+              <div className="flex-row small bold" style={{ marginTop: 2 }}>
+                <span>Payable to Customer:</span>
+                <span>{fmt(payableCust)}</span>
+              </div>
+              <div className="notice-line" style={{ marginTop: 1 }}>
+                Change / balance owed by shop to customer.
+              </div>
+            </>
+          )}
+
+          {storeCredit > 0 && (
+            <>
+              <div className="flex-row small bold" style={{ marginTop: 2 }}>
+                <span>Store Credit Balance:</span>
+                <span>{fmt(storeCredit)}</span>
+              </div>
+              <div className="notice-line" style={{ marginTop: 1 }}>
+                Credit held in {data.customerName || 'Customer'}&apos;s name (No cash refund). Show this bill on next purchase to redeem.
+              </div>
+            </>
+          )}
+        </div>
+
+        {Array.isArray(data.replacements) && data.replacements.length > 0 && (
+          <div className="section-block">
+            <div className="section-title">Return &amp; Exchange Log ({data.replacements.length})</div>
+            {data.replacements.map((rep, rIdx) => (
+              <div key={rIdx} style={{ marginBottom: rIdx < data.replacements.length - 1 ? 5 : 0 }}>
+                {data.replacements.length > 1 ? (
+                  <div className="bold small">Exchange #{rIdx + 1} ({fmtDate(rep.date)})</div>
+                ) : rep.date ? (
+                  <div className="small">Date: {fmtDate(rep.date)}</div>
+                ) : null}
+                {Array.isArray(rep.returnedItems) &&
+                  rep.returnedItems.map((ri, i) => (
+                    <div key={`ret-${i}`} className="flex-row small">
+                      <span>Returned: {fmtNum(ri.quantity)} {ri.unit || ''} {ri.productName}</span>
+                      <span>{fmt(ri.amount)}</span>
+                    </div>
+                  ))}
+                {Array.isArray(rep.replacementItems) &&
+                  rep.replacementItems.map((ni, i) => (
+                    <div key={`rep-${i}`} className="flex-row small">
+                      <span>Replaced: {fmtNum(ni.quantity)} {ni.unit || ''} {ni.productName}</span>
+                      <span>{fmt(ni.amount)}</span>
+                    </div>
+                  ))}
+                {Number(rep.returnedValue) > 0 && (
+                  <div className="flex-row small"><span>Total Returned Value:</span><span>{fmt(rep.returnedValue)}</span></div>
+                )}
+                {Number(rep.replacementValue) > 0 && (
+                  <div className="flex-row small"><span>Replacement Value:</span><span>{fmt(rep.replacementValue)}</span></div>
+                )}
+                {Number(rep.extraPaid) > 0 && (
+                  <div className="flex-row small bold">
+                    <span>Extra Paid ({rep.extraPaymentMode || 'Cash'}):</span>
+                    <span>{fmt(rep.extraPaid)}</span>
+                  </div>
+                )}
+                {Number(rep.creditIssued) > 0 && (
+                  <div className="flex-row small"><span>Store Credit Issued:</span><span>{fmt(rep.creditIssued)}</span></div>
+                )}
+                {Number(rep.creditRedeemed) > 0 && (
+                  <div className="flex-row small"><span>Store Credit Redeemed:</span><span>{fmt(rep.creditRedeemed)}</span></div>
+                )}
+                {rep.note && <div className="item-sub">Note: {rep.note}</div>}
+              </div>
+            ))}
+          </div>
         )}
-        {Number(data.amountDue) > 0 && (
-          <div className="flex-row bold"><span>BALANCE DUE:</span><span>{fmt(data.amountDue)}</span></div>
+
+        {data.customerBalanceNote && (
+          <div className="section-block notice-line"><b>Balance Note:</b> {data.customerBalanceNote}</div>
         )}
-        {data.note && <div className="small" style={{ marginTop: 3 }}>Note: {data.note}</div>}
+        {data.note && (
+          <div className="section-block notice-line"><b>Bill Note:</b> {data.note}</div>
+        )}
       </>
     );
   };
@@ -578,36 +892,33 @@ export function ThermalPrintModal({
                   style={{
                     width: settings.paperWidth === '58mm' ? 240 : settings.paperWidth === '75mm' ? 290 : settings.paperWidth === '79mm' ? 306 : 320,
                     background: '#ffffff',
-                    color: '#0f172a',
-                    padding: '14px 12px 22px',
-                    borderRadius: 6,
+                    color: '#000000',
+                    padding: '16px 14px 20px',
+                    borderRadius: 4,
                     border: '1px solid #cbd5e1',
-                    boxShadow: '0 8px 20px rgba(15, 23, 42, 0.08)',
-                    fontFamily: "'Courier New', Courier, monospace",
-                    fontSize: settings.paperWidth === '58mm' ? '10.5px' : '11px',
+                    boxShadow: '0 10px 26px rgba(15, 23, 42, 0.1)',
+                    fontFamily: "'Segoe UI', Arial, Helvetica, sans-serif",
+                    fontVariantNumeric: 'tabular-nums',
+                    fontSize: settings.paperWidth === '58mm' ? '10px' : '11px',
                     lineHeight: 1.38,
                   }}
                 >
-                  <div ref={receiptRef}>
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '0.6px' }}>
-                        {settings.shopName}
-                      </div>
-                      {settings.tagline && <div style={{ fontSize: 10.5, marginTop: 1 }}>{settings.tagline}</div>}
-                      {settings.address && <div style={{ fontSize: 10.5, marginTop: 1 }}>{settings.address}</div>}
-                      {settings.phone && <div style={{ fontSize: 10.5 }}>Ph: {settings.phone}</div>}
-                      {settings.gstin && <div style={{ fontSize: 10.5, fontWeight: 700, marginTop: 2 }}>GSTIN: {String(settings.gstin).toUpperCase()}</div>}
-                    </div>
-                    <div style={{ borderTop: '1.5px solid #000', borderBottom: '1px solid #000', height: 3, margin: '6px 0' }} />
-
-                    <div className="receipt-body-preview">
-                      {renderReceiptContent()}
+                  <div ref={receiptRef} className="receipt-body-preview">
+                    <div className="shop-header">
+                      <div className="shop-title">{settings.shopName}</div>
+                      {settings.tagline && <div className="shop-tagline">{settings.tagline}</div>}
+                      {settings.address && <div className="shop-addr">{settings.address}</div>}
+                      {settings.phone && <div className="shop-addr"><b>Ph:</b> {settings.phone}</div>}
+                      {settings.gstin && (
+                        <div className="gst-line">GSTIN: {String(settings.gstin).toUpperCase()}</div>
+                      )}
                     </div>
 
-                    <div style={{ borderTop: '1px dashed #000', margin: '6px 0' }} />
-                    <div style={{ textAlign: 'center', fontSize: 10.5 }}>
+                    {renderReceiptContent()}
+
+                    <div className="sign-footer">
                       {settings.footer && <div>{settings.footer}</div>}
-                      <div>Bhakat Hardware POS</div>
+                      <div className="bold" style={{ marginTop: 2 }}>For {settings.shopName || 'BHAKAT HARDWARE'}</div>
                     </div>
                   </div>
                 </div>
@@ -938,18 +1249,32 @@ export function ThermalPrintModal({
 
           {/* Scoped preview helper CSS */}
           <style>{`
+            .receipt-body-preview .shop-header { text-align: center; padding-bottom: 6px; border-bottom: 1.5px solid #000; margin-bottom: 6px; }
+            .receipt-body-preview .shop-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; line-height: 1.15; }
+            .receipt-body-preview .shop-tagline { font-size: 9.5px; margin-top: 2px; color: #333; }
+            .receipt-body-preview .shop-addr { font-size: 9.5px; margin-top: 1px; }
+            .receipt-body-preview .gst-line { margin-top: 2px; font-size: 9.5px; font-weight: 700; }
+            .receipt-body-preview .doc-title { text-align: center; font-weight: 800; font-size: 10.5px; letter-spacing: 0.5px; padding: 2px 0 4px; }
+            .receipt-body-preview .meta-list { margin-bottom: 7px; font-size: 10px; line-height: 1.4; }
             .receipt-body-preview .center { text-align: center; }
             .receipt-body-preview .bold { font-weight: 700; }
-            .receipt-body-preview .small { font-size: 10.5px; }
+            .receipt-body-preview .small { font-size: 9.5px; }
             .receipt-body-preview .hr-dashed { border-top: 1px dashed #000; margin: 5px 0; }
-            .receipt-body-preview .hr-solid { border-top: 1.5px solid #000; margin: 5px 0; }
+            .receipt-body-preview .hr-solid { border-top: 1px solid #000; margin: 5px 0; }
             .receipt-body-preview .flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
             .receipt-body-preview .item-table { width: 100%; border-collapse: collapse; margin: 2px 0; }
-            .receipt-body-preview .item-table th { font-size: 10.5px; text-align: left; padding-bottom: 3px; border-bottom: 1px dashed #000; }
-            .receipt-body-preview .item-table td { padding: 3px 0; vertical-align: top; font-size: 11px; }
+            .receipt-body-preview .item-table th { font-size: 9.5px; font-weight: 800; text-transform: uppercase; text-align: left; padding: 3px 0; border-bottom: 1px solid #000; }
+            .receipt-body-preview .item-table td { padding: 3px 0; vertical-align: top; font-size: 10px; }
             .receipt-body-preview .item-table .num { text-align: right; white-space: nowrap; }
             .receipt-body-preview .item-name { font-weight: 600; word-break: break-word; padding-right: 4px; }
-            .receipt-body-preview .grand-total { font-size: 14px; font-weight: 800; padding: 3px 0; }
+            .receipt-body-preview .item-sub { font-size: 9px; font-weight: 400; margin-top: 1px; color: #333; }
+            .receipt-body-preview .section-block { padding-top: 6px; margin-top: 4px; font-size: 9.5px; }
+            .receipt-body-preview .section-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
+            .receipt-body-preview .total-block { border-bottom: 1.5px solid #000; padding: 5px 0 6px; margin: 5px 0; }
+            .receipt-body-preview .total-block-top { border-top: 1.5px solid #000; padding-top: 5px; }
+            .receipt-body-preview .grand-total { font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+            .receipt-body-preview .notice-line { margin-top: 3px; font-size: 9.5px; line-height: 1.35; }
+            .receipt-body-preview .sign-footer { text-align: center; border-top: 1px dashed #000; margin-top: 8px; padding-top: 5px; font-size: 9.5px; }
           `}</style>
         </div>
       )}

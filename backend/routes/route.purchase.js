@@ -112,7 +112,11 @@ router.get('/', authMiddleware, async (req, res) => {
 
     if (startDate || endDate) {
       query.purchaseDate = {};
-      if (startDate) query.purchaseDate.$gte = new Date(startDate);
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        query.purchaseDate.$gte = start;
+      }
       if (endDate) {
         const end = new Date(endDate);
         end.setHours(23, 59, 59, 999);
@@ -182,13 +186,157 @@ router.get('/:id', authMiddleware, async (req, res) => {
   }
 });
 
-// PUT /api/purchases/:id — Pay due amount on a purchase bill
+// PUT /api/purchases/:id — Full Purchase Edit (with stock sync) OR quick supplier due payment
 router.put('/:id', authMiddleware, async (req, res) => {
   try {
-    const { addPayment, note } = req.body;
     const purchase = await Purchase.findById(req.params.id);
     if (!purchase) return res.status(404).json({ message: 'Purchase not found.' });
 
+    // Full edit mode when items array is provided
+    if (Array.isArray(req.body.items)) {
+      const {
+        supplierName,
+        supplierPhone,
+        supplierInvoiceNo,
+        items,
+        shippingCost = 0,
+        paymentMode = 'Cash',
+        paymentStatus = 'Paid',
+        amountPaid,
+        note,
+        purchaseDate,
+      } = req.body;
+
+      if (items.length === 0) {
+        return res.status(400).json({ message: 'At least one item is required.' });
+      }
+
+      const oldQtyByProduct = new Map();
+      for (const oldItem of purchase.items) {
+        if (oldItem.product) {
+          const pid = oldItem.product.toString();
+          oldQtyByProduct.set(pid, (oldQtyByProduct.get(pid) || 0) + Number(oldItem.quantity || 0));
+        }
+      }
+
+      const newQtyByProduct = new Map();
+      const allProductIds = new Set(oldQtyByProduct.keys());
+      for (const item of items) {
+        if (!item.productId) {
+          return res.status(400).json({ message: 'Valid product selection is required for every item.' });
+        }
+        const qty = Number(item.quantity);
+        if (!qty || qty <= 0 || isNaN(qty)) {
+          return res.status(400).json({ message: `Valid quantity required for ${item.productName || 'item'}.` });
+        }
+        const pid = String(item.productId);
+        allProductIds.add(pid);
+        newQtyByProduct.set(pid, (newQtyByProduct.get(pid) || 0) + qty);
+      }
+
+      const productDocs = await Product.find({ _id: { $in: Array.from(allProductIds) } });
+      const productMap = new Map(productDocs.map((p) => [p._id.toString(), p]));
+
+      for (const pid of newQtyByProduct.keys()) {
+        if (!productMap.has(pid)) {
+          return res.status(404).json({ message: `Product ${pid} not found.` });
+        }
+      }
+
+      const nextItems = [];
+      let subtotal = 0;
+
+      for (const item of items) {
+        const product = productMap.get(String(item.productId));
+        const qty = Number(item.quantity);
+        const costPerUnit =
+          item.purchasePrice !== undefined && item.purchasePrice !== ''
+            ? Number(item.purchasePrice)
+            : Number(product.purchasePrice || 0);
+        const lineCost = Number((qty * costPerUnit).toFixed(2));
+        subtotal += lineCost;
+
+        nextItems.push({
+          product: product._id,
+          productName: product.name,
+          productSku: product.sku || '',
+          unit: product.unit || 'pcs',
+          quantity: qty,
+          purchasePrice: costPerUnit,
+          sellingPrice:
+            item.sellingPrice !== undefined && item.sellingPrice !== ''
+              ? Number(item.sellingPrice)
+              : product.sellingPrice,
+          totalCost: lineCost,
+        });
+      }
+
+      // Sync inventory stock delta (purchases add stock: remove oldQty, add newQty) & rates
+      for (const pid of allProductIds) {
+        const product = productMap.get(pid);
+        if (!product) continue;
+        const oldQty = oldQtyByProduct.get(pid) || 0;
+        const newQty = newQtyByProduct.get(pid) || 0;
+        let dirty = false;
+
+        if (newQty !== oldQty) {
+          product.totalStock = Math.max(0, Number((Number(product.totalStock || 0) - oldQty + newQty).toFixed(2)));
+          dirty = true;
+        }
+        const matchedInput = items.find((i) => String(i.productId) === pid);
+        if (matchedInput) {
+          if (matchedInput.purchasePrice !== undefined && matchedInput.purchasePrice !== '') {
+            product.purchasePrice = Number(matchedInput.purchasePrice);
+            dirty = true;
+          }
+          if (
+            matchedInput.sellingPrice !== undefined &&
+            matchedInput.sellingPrice !== '' &&
+            !isNaN(Number(matchedInput.sellingPrice))
+          ) {
+            product.sellingPrice = Number(matchedInput.sellingPrice);
+            dirty = true;
+          }
+        }
+        if (dirty) await product.save();
+      }
+
+      subtotal = Number(subtotal.toFixed(2));
+      const ship = Math.max(0, Number(shippingCost || 0));
+      const totalAmount = Number(Math.max(0, subtotal + ship).toFixed(2));
+
+      let paid = totalAmount;
+      if (paymentStatus === 'Pending') {
+        paid = 0;
+      } else if (paymentStatus === 'Partial') {
+        paid = Math.min(totalAmount, Math.max(0, Number(amountPaid || 0)));
+      } else if (amountPaid !== undefined && amountPaid !== '') {
+        paid = Math.min(totalAmount, Math.max(0, Number(amountPaid)));
+      }
+
+      const amountDue = Number(Math.max(0, totalAmount - paid).toFixed(2));
+      const computedStatus = amountDue === 0 ? 'Paid' : paid === 0 ? 'Pending' : 'Partial';
+
+      purchase.supplierName = supplierName?.trim() || 'Walk-in Supplier';
+      purchase.supplierPhone = supplierPhone?.trim() || '';
+      purchase.supplierInvoiceNo = supplierInvoiceNo?.trim() || '';
+      purchase.items = nextItems;
+      purchase.subtotal = subtotal;
+      purchase.shippingCost = ship;
+      purchase.totalAmount = totalAmount;
+      purchase.paymentMode = paymentMode || 'Cash';
+      purchase.paymentStatus = computedStatus;
+      purchase.amountPaid = paid;
+      purchase.amountDue = amountDue;
+      purchase.note = note !== undefined ? String(note).trim() : '';
+      if (purchaseDate) purchase.purchaseDate = new Date(purchaseDate);
+
+      await purchase.save();
+      return res.json({ message: 'Purchase updated & inventory synced!', purchase });
+    }
+
+    // Quick payment update mode
+    const { addPayment, note } = req.body;
     if (addPayment !== undefined && Number(addPayment) > 0) {
       const payment = Number(addPayment);
       purchase.amountPaid = Math.min(purchase.totalAmount, (purchase.amountPaid || 0) + payment);

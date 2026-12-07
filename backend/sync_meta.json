@@ -1,20 +1,20 @@
 {
-  "lastSyncedAt": "2026-12-05T08:06:06.356Z",
+  "lastSyncedAt": "2026-12-06T04:14:12.470Z",
   "lastAction": "TWO_WAY",
   "details": {
     "pullStats": {
-      "products": 4,
+      "products": 10,
       "purchases": 0,
-      "sales": 3,
+      "sales": 10,
       "debts": 0,
-      "cashflows": 0,
+      "cashflows": 1,
       "materials": 0,
       "projects": 0
     },
     "pushStats": {
-      "products": 10,
-      "purchases": 0,
-      "sales": 9,
+      "products": 12,
+      "purchases": 2,
+      "sales": 16,
       "debts": 0,
       "cashflows": 1,
       "materials": 0,
