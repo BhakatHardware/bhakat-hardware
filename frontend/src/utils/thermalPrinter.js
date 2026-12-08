@@ -22,14 +22,21 @@ export const DEFAULT_PRINTER_SETTINGS = {
   paperWidth: '80mm', // '80mm' (46 chars default) | '79mm' (44 chars) | '75mm' (42 chars) | '58mm' (32 chars)
   usbPrinterName: 'auto', // 'auto' or exact Windows USB printer name
   usbMode: 'windows', // 'windows' (Windows USB Driver RAW) | 'webusb' (Chrome WebUSB)
-  localBridgeUrl: 'http://localhost:5000', // Local PC print bridge when opening deployed Vercel app
+  localBridgeUrl: 'http://localhost:5010', // Local PC print bridge when opening deployed Vercel app
   autoCut: true,
 };
 
 export const getPrinterSettings = () => {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return { ...DEFAULT_PRINTER_SETTINGS, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.localBridgeUrl === 'http://localhost:5000') {
+        parsed.localBridgeUrl = 'http://localhost:5010';
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_PRINTER_SETTINGS, ...parsed }));
+      }
+      return { ...DEFAULT_PRINTER_SETTINGS, ...parsed };
+    }
 
     // One-time migration from older settings -> carry over shop info/printer, default paper to 80mm
     for (const k of LEGACY_KEYS) {
@@ -39,6 +46,10 @@ export const getPrinterSettings = () => {
         const migrated = {
           ...DEFAULT_PRINTER_SETTINGS,
           ...legacy,
+          localBridgeUrl:
+            legacy.localBridgeUrl === 'http://localhost:5000' || !legacy.localBridgeUrl
+              ? 'http://localhost:5010'
+              : legacy.localBridgeUrl,
           paperWidth: legacy.paperWidth === '58mm' ? '58mm' : '80mm',
         };
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(migrated));
@@ -785,7 +796,7 @@ export async function fetchUsbPrinters(localBridgeUrl = DEFAULT_PRINTER_SETTINGS
   }
 
   // Hosted on cloud Linux (e.g. Render) — probe shop PC's local Windows backend if reachable
-  const cleanBridge = String(localBridgeUrl || 'http://localhost:5000').replace(/\/+$/, '');
+  const cleanBridge = String(localBridgeUrl || 'http://localhost:5010').replace(/\/+$/, '');
   if (cleanBridge) {
     try {
       const bridgeRes = await axios.get(`${cleanBridge}/api/printer/usb-list`, { timeout: 1500 });

@@ -11,11 +11,11 @@ export default defineConfig({
     host: true, // Listen on all network interfaces (allows mobile phone connection)
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: 'http://localhost:5010',
         changeOrigin: true,
       },
       '/uploads': {
-        target: 'http://localhost:5000',
+        target: 'http://localhost:5010',
         changeOrigin: true,
       }
     }

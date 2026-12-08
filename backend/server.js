@@ -22,14 +22,14 @@ import cashflowRoutes from './routes/route.cashflow.js';
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5010;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Middleware
 app.use((req, res, next) => {
-  // Allow HTTPS Vercel frontend to reach local shop PC print bridge (http://localhost:5000)
+  // Allow HTTPS Vercel frontend to reach local shop PC print bridge (http://localhost:5010)
   if (req.headers['access-control-request-private-network']) {
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
   }

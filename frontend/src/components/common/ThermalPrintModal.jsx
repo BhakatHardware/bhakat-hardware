@@ -1095,7 +1095,7 @@ export function ThermalPrintModal({
                       </div>
                       <p style={{ margin: 0, lineHeight: 1.55 }}>
                         {printerEnv.cloudNoSpooler
-                          ? `Render cloud server cannot reach a physical USB cable directly. Click "Print ${settings.paperWidth || '80mm'} Receipt Now" above and pick your ATPOS printer (select Margins: None / Scale: 100% once in Chrome), OR run your local backend on this Windows PC (localhost:5000) and hit Refresh above for silent auto-cut printing even from Vercel.`
+                          ? `Render cloud server cannot reach a physical USB cable directly. Click "Print ${settings.paperWidth || '80mm'} Receipt Now" above and pick your ATPOS printer (select Margins: None / Scale: 100% once in Chrome), OR run your local backend on this Windows PC (localhost:5010) and hit Refresh above for silent auto-cut printing even from Vercel.`
                           : 'Plug the ATPOS HL-300 USB cable into this Windows PC and install its driver. Click USB Setup above once if you want to lock a specific USB printer name or test the cutter.'}
                       </p>
                     </div>
@@ -1231,8 +1231,8 @@ export function ThermalPrintModal({
                           <label className="input-label">Local Shop PC Bridge URL (for Vercel Cloud)</label>
                           <input
                             className="input-field"
-                            placeholder="http://localhost:5000"
-                            value={settings.localBridgeUrl || 'http://localhost:5000'}
+                            placeholder="http://localhost:5010"
+                            value={settings.localBridgeUrl || 'http://localhost:5010'}
                             onChange={(e) => setSettings({ ...settings, localBridgeUrl: e.target.value })}
                           />
                         </div>
