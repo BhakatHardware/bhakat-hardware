@@ -31,24 +31,54 @@ const buildPaymentSettlement = ({
   paymentStatus,
   payLater,
   amountPaid,
+  cashGiven,
+  changeReturned,
   amountPayableToCustomer,
   netPayableAfterCredit,
 }) => {
-  const status = paymentStatus || 'Paid';
-  const paid =
-    status === 'Pending'
-      ? 0
-      : amountPaid !== undefined && amountPaid !== ''
-      ? Math.max(0, Number(amountPaid))
-      : netPayableAfterCredit;
+  const hasGiven = cashGiven !== undefined && cashGiven !== '' && cashGiven !== null;
+  const given = hasGiven ? Math.max(0, Number(cashGiven)) : null;
+  const returned =
+    changeReturned !== undefined && changeReturned !== '' && changeReturned !== null
+      ? Math.max(0, Number(changeReturned))
+      : 0;
+
+  let paid;
+  if (given !== null) {
+    paid = Math.max(0, Number((given - returned).toFixed(2)));
+  } else if (paymentStatus === 'Pending') {
+    paid = 0;
+  } else if (amountPaid !== undefined && amountPaid !== '') {
+    paid = Math.max(0, Number(amountPaid));
+  } else {
+    paid = netPayableAfterCredit;
+  }
+
+  let status = paymentStatus || 'Paid';
+  if (given !== null) {
+    status = paid >= netPayableAfterCredit ? 'Paid' : paid === 0 ? 'Pending' : 'Partial';
+  } else if (status === 'Partial' && paid >= netPayableAfterCredit) {
+    status = 'Paid';
+  }
+
   const due = status === 'Paid' ? 0 : Math.max(0, Number((netPayableAfterCredit - paid).toFixed(2)));
   const excessPaid = paid > netPayableAfterCredit ? Number((paid - netPayableAfterCredit).toFixed(2)) : 0;
   const shopPayable =
-    Number(amountPayableToCustomer) > 0
+    given !== null
+      ? excessPaid
+      : Number(amountPayableToCustomer) > 0
       ? Number(Number(amountPayableToCustomer).toFixed(2))
       : excessPaid;
   const isPayLater = Boolean(payLater) || status === 'Pending' || (status === 'Partial' && due > 0);
-  return { status, paid, due, shopPayable, isPayLater };
+  return {
+    status,
+    paid,
+    due,
+    shopPayable,
+    isPayLater,
+    cashGivenVal: given ?? 0,
+    changeReturnedVal: given !== null ? returned : 0,
+  };
 };
 
 const buildInventorySaleItem = (product, item, qty) => {
@@ -143,11 +173,14 @@ router.post('/', authMiddleware, async (req, res) => {
       customerPhone,
       items,
       discount,
+      roundOff,
       appliedCreditSaleId,
       appliedStoreCredit,
       paymentMode,
       paymentStatus,
       payLater,
+      cashGiven,
+      changeReturned,
       amountPaid,
       amountPayableToCustomer,
       customerBalanceNote,
@@ -212,7 +245,8 @@ router.post('/', authMiddleware, async (req, res) => {
     }
 
     const discountAmt = Math.min(subtotal, Math.max(0, Number(discount || 0)));
-    const totalAmount = Number(Math.max(0, subtotal - discountAmt).toFixed(2));
+    const roundOffNum = Number(Number(roundOff || 0).toFixed(2));
+    const totalAmount = Number(Math.max(0, subtotal - discountAmt + roundOffNum).toFixed(2));
     const totalProfit = Number((totalAmount - totalCost).toFixed(2));
 
     // Apply existing store credit from an earlier return/replacement bill if selected
@@ -248,17 +282,19 @@ router.post('/', authMiddleware, async (req, res) => {
 
     const netPayableAfterCredit = Number(Math.max(0, totalAmount - creditUsed).toFixed(2));
 
-    // Scale included GST/taxable proportionally if a bill discount is applied
-    if (discountAmt > 0 && subtotal > 0 && totalGstAmount > 0) {
+    // Scale included GST/taxable proportionally if a bill discount or round-off is applied
+    if (totalAmount !== subtotal && subtotal > 0 && totalGstAmount > 0) {
       const ratio = totalAmount / subtotal;
       totalTaxableAmount = Number((totalTaxableAmount * ratio).toFixed(2));
       totalGstAmount = Number((totalGstAmount * ratio).toFixed(2));
     }
 
-    const { status, paid, due, shopPayable, isPayLater } = buildPaymentSettlement({
+    const { status, paid, due, shopPayable, isPayLater, cashGivenVal, changeReturnedVal } = buildPaymentSettlement({
       paymentStatus,
       payLater,
       amountPaid,
+      cashGiven,
+      changeReturned,
       amountPayableToCustomer,
       netPayableAfterCredit,
     });
@@ -269,6 +305,7 @@ router.post('/', authMiddleware, async (req, res) => {
       items: saleItems,
       subtotal,
       discount: Number(discountAmt.toFixed(2)),
+      roundOff: roundOffNum,
       appliedStoreCredit: creditUsed,
       appliedCreditInvoice: creditInvoice,
       totalAmount,
@@ -279,6 +316,8 @@ router.post('/', authMiddleware, async (req, res) => {
       paymentMode: paymentMode || 'Cash',
       paymentStatus: status,
       payLater: isPayLater,
+      cashGiven: cashGivenVal,
+      changeReturned: changeReturnedVal,
       amountPaid: paid,
       amountDue: due,
       amountPayableToCustomer: shopPayable,
@@ -761,9 +800,12 @@ router.put('/:id', authMiddleware, async (req, res) => {
       customerPhone,
       items,
       discount,
+      roundOff,
       paymentMode,
       paymentStatus,
       payLater,
+      cashGiven,
+      changeReturned,
       amountPaid,
       amountPayableToCustomer,
       customerBalanceNote,
@@ -779,10 +821,12 @@ router.put('/:id', authMiddleware, async (req, res) => {
       // For bills that already have return/exchange logs, preserve items & bill totals while allowing payment/customer/note edits
       const creditUsed = Number(existingSale.appliedStoreCredit || 0);
       const netPayableAfterCredit = Number(Math.max(0, Number(existingSale.totalAmount || 0) - creditUsed).toFixed(2));
-      const { status, paid, due, shopPayable, isPayLater } = buildPaymentSettlement({
+      const { status, paid, due, shopPayable, isPayLater, cashGivenVal, changeReturnedVal } = buildPaymentSettlement({
         paymentStatus,
         payLater,
         amountPaid,
+        cashGiven,
+        changeReturned,
         amountPayableToCustomer,
         netPayableAfterCredit,
       });
@@ -792,6 +836,8 @@ router.put('/:id', authMiddleware, async (req, res) => {
       existingSale.paymentMode = paymentMode || existingSale.paymentMode || 'Cash';
       existingSale.paymentStatus = status;
       existingSale.payLater = isPayLater;
+      existingSale.cashGiven = cashGivenVal;
+      existingSale.changeReturned = changeReturnedVal;
       existingSale.amountPaid = paid;
       existingSale.amountDue = due;
       existingSale.amountPayableToCustomer = shopPayable;
@@ -874,7 +920,8 @@ router.put('/:id', authMiddleware, async (req, res) => {
     subtotal = Number(subtotal.toFixed(2));
     totalCost = Number(totalCost.toFixed(2));
     const discountAmt = Math.min(subtotal, Math.max(0, Number(discount || 0)));
-    const totalAmount = Number(Math.max(0, subtotal - discountAmt).toFixed(2));
+    const roundOffNum = Number(Number(roundOff || 0).toFixed(2));
+    const totalAmount = Number(Math.max(0, subtotal - discountAmt + roundOffNum).toFixed(2));
     const existingCreditUsed = Number(existingSale.appliedStoreCredit || 0);
 
     if (existingCreditUsed > totalAmount) {
@@ -883,7 +930,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
       });
     }
 
-    if (discountAmt > 0 && subtotal > 0 && totalGstAmount > 0) {
+    if (totalAmount !== subtotal && subtotal > 0 && totalGstAmount > 0) {
       const ratio = totalAmount / subtotal;
       totalTaxableAmount = Number((totalTaxableAmount * ratio).toFixed(2));
       totalGstAmount = Number((totalGstAmount * ratio).toFixed(2));
@@ -914,10 +961,12 @@ router.put('/:id', authMiddleware, async (req, res) => {
     }
 
     const netPayableAfterCredit = Number(Math.max(0, totalAmount - existingCreditUsed).toFixed(2));
-    const { status, paid, due, shopPayable, isPayLater } = buildPaymentSettlement({
+    const { status, paid, due, shopPayable, isPayLater, cashGivenVal, changeReturnedVal } = buildPaymentSettlement({
       paymentStatus,
       payLater,
       amountPaid,
+      cashGiven,
+      changeReturned,
       amountPayableToCustomer,
       netPayableAfterCredit,
     });
@@ -927,6 +976,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     existingSale.items = nextItems;
     existingSale.subtotal = subtotal;
     existingSale.discount = Number(discountAmt.toFixed(2));
+    existingSale.roundOff = roundOffNum;
     existingSale.totalAmount = totalAmount;
     existingSale.totalTaxableAmount = Number(totalTaxableAmount.toFixed(2));
     existingSale.totalGstAmount = Number(totalGstAmount.toFixed(2));
@@ -935,6 +985,8 @@ router.put('/:id', authMiddleware, async (req, res) => {
     existingSale.paymentMode = paymentMode || 'Cash';
     existingSale.paymentStatus = status;
     existingSale.payLater = isPayLater;
+    existingSale.cashGiven = cashGivenVal;
+    existingSale.changeReturned = changeReturnedVal;
     existingSale.amountPaid = paid;
     existingSale.amountDue = due;
     existingSale.amountPayableToCustomer = shopPayable;

@@ -495,6 +495,7 @@ export function ThermalPrintModal({
 
     const grossSubtotal = Number(data.subtotal ?? Number(data.totalAmount || 0) + Number(data.discount || 0));
     const discountAmt = Number(data.discount || 0);
+    const roundOffAmt = Number(data.roundOff || 0);
     const billTotal = Number(data.totalAmount || 0);
     const appliedCredit = Number(data.appliedStoreCredit || 0);
     const netPayable = Number(Math.max(0, billTotal - appliedCredit).toFixed(2));
@@ -591,7 +592,7 @@ export function ThermalPrintModal({
           <span>Total Qty: <b>{fmtNum(totalQty)}</b></span>
         </div>
 
-        {(discountAmt > 0 || appliedCredit > 0 || finalGst > 0) && (
+        {(discountAmt > 0 || roundOffAmt !== 0 || appliedCredit > 0 || finalGst > 0) && (
           <div className="flex-row small" style={{ marginTop: 2 }}>
             <span>Gross Subtotal:</span>
             <span>{fmt(grossSubtotal)}</span>
@@ -601,6 +602,12 @@ export function ThermalPrintModal({
           <div className="flex-row small bold">
             <span>Less Discount:</span>
             <span>-{fmt(discountAmt)}</span>
+          </div>
+        )}
+        {roundOffAmt !== 0 && (
+          <div className="flex-row small">
+            <span>Round Off:</span>
+            <span>{roundOffAmt > 0 ? `+${fmt(roundOffAmt)}` : `-${fmt(Math.abs(roundOffAmt))}`}</span>
           </div>
         )}
 
@@ -642,7 +649,17 @@ export function ThermalPrintModal({
           <div className="section-title">Payment &amp; Balance Details</div>
           <div className="flex-row small"><span>Payment Mode:</span><span>{data.paymentMode || 'Cash'}</span></div>
           <div className="flex-row small"><span>Payment Status:</span><span className="bold">{statusDesc}</span></div>
-          <div className="flex-row small"><span>Amount Paid:</span><span className="bold">{fmt(paidAmt)}</span></div>
+          {Number(data.cashGiven) > 0 ? (
+            <>
+              <div className="flex-row small"><span>Customer Gave:</span><span>{fmt(data.cashGiven)}</span></div>
+              {Number(data.changeReturned) > 0 && (
+                <div className="flex-row small"><span>Change Returned Now:</span><span>-{fmt(data.changeReturned)}</span></div>
+              )}
+              <div className="flex-row small"><span>Net Paid (Cash Kept):</span><span className="bold">{fmt(paidAmt)}</span></div>
+            </>
+          ) : (
+            <div className="flex-row small"><span>Amount Paid:</span><span className="bold">{fmt(paidAmt)}</span></div>
+          )}
 
           {dueAmt > 0 ? (
             <>

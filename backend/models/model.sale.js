@@ -66,6 +66,7 @@ const saleSchema = new mongoose.Schema({
   // Totals
   subtotal: { type: Number, required: true },
   discount: { type: Number, default: 0 },
+  roundOff: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true },
   totalTaxableAmount: { type: Number, default: 0 },
   totalGstAmount: { type: Number, default: 0 },
@@ -83,6 +84,8 @@ const saleSchema = new mongoose.Schema({
     default: 'Paid'
   },
   payLater: { type: Boolean, default: false },
+  cashGiven: { type: Number, default: 0 },
+  changeReturned: { type: Number, default: 0 },
   amountPaid: { type: Number, default: 0 },
   amountDue: { type: Number, default: 0 },
   amountPayableToCustomer: { type: Number, default: 0 },

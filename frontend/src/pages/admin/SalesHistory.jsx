@@ -666,6 +666,11 @@ export default function SalesHistory() {
                     <div style={{ fontWeight: 700, fontSize: '0.96rem', marginTop: 3 }}>
                       {viewSale.paymentMode} · Paid {fmt(viewSale.amountPaid)}
                     </div>
+                    {Number(viewSale.cashGiven) > 0 && (
+                      <div style={{ fontSize: '0.73rem', color: 'var(--color-dark-muted)', marginTop: 2 }}>
+                        Gave {fmt(viewSale.cashGiven)}{Number(viewSale.changeReturned) > 0 ? ` − Returned ${fmt(viewSale.changeReturned)}` : ''} = <b>{fmt(viewSale.amountPaid)}</b>
+                      </div>
+                    )}
                     <div style={{ fontSize: '0.78rem', color: 'var(--color-ash)', marginTop: 2 }}>
                       Net Bill: <b style={{ color: '#15803d' }}>{fmt(viewSale.totalAmount)}</b> · Profit: <b style={{ color: '#4d7c0f' }}>{fmt(viewSale.totalProfit)}</b>
                     </div>
@@ -768,6 +773,12 @@ export default function SalesHistory() {
                     <div className="flex justify-between"><span>Subtotal:</span><b>{fmt(viewSale.subtotal)}</b></div>
                     {Number(viewSale.discount) > 0 && (
                       <div className="flex justify-between" style={{ color: '#dc2626' }}><span>Discount:</span><b>-{fmt(viewSale.discount)}</b></div>
+                    )}
+                    {Number(viewSale.roundOff) !== 0 && (
+                      <div className="flex justify-between" style={{ color: 'var(--color-dark-muted)' }}>
+                        <span>Round Off:</span>
+                        <b>{Number(viewSale.roundOff) > 0 ? `+${fmt(viewSale.roundOff)}` : `-${fmt(Math.abs(viewSale.roundOff))}`}</b>
+                      </div>
                     )}
                     {Number(viewSale.appliedStoreCredit) > 0 && (
                       <div className="flex justify-between" style={{ color: '#2563eb' }}><span>Credit Used ({viewSale.appliedCreditInvoice}):</span><b>-{fmt(viewSale.appliedStoreCredit)}</b></div>

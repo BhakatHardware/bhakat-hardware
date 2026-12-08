@@ -47,6 +47,9 @@ export default function RecordSale() {
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [paymentStatus, setPaymentStatus] = useState('Paid');
   const [discount, setDiscount] = useState('');
+  const [roundMode, setRoundMode] = useState(''); // '' | 'down' | 'up'
+  const [cashGiven, setCashGiven] = useState('');
+  const [changeReturned, setChangeReturned] = useState('');
   const [amountPaid, setAmountPaid] = useState('');
   const [amountPayableToCustomer, setAmountPayableToCustomer] = useState('');
   const [customerBalanceNote, setCustomerBalanceNote] = useState('');
@@ -146,6 +149,17 @@ export default function RecordSale() {
         setPaymentMode(s.paymentMode || 'Cash');
         setPaymentStatus(s.paymentStatus || 'Paid');
         setDiscount(Number(s.discount || 0) > 0 ? String(s.discount) : '');
+        setRoundMode(Number(s.roundOff || 0) < 0 ? 'down' : Number(s.roundOff || 0) > 0 ? 'up' : '');
+        if (Number(s.cashGiven || 0) > 0 || Number(s.changeReturned || 0) > 0) {
+          setCashGiven(String(s.cashGiven || 0));
+          setChangeReturned(Number(s.changeReturned || 0) > 0 ? String(s.changeReturned) : '');
+        } else if (s.paymentStatus === 'Partial' || Number(s.amountPayableToCustomer || 0) > 0) {
+          setCashGiven(String(s.amountPaid ?? 0));
+          setChangeReturned('');
+        } else {
+          setCashGiven('');
+          setChangeReturned('');
+        }
         setAmountPaid(s.amountPaid !== undefined && s.paymentStatus === 'Partial' ? String(s.amountPaid) : '');
         setAmountPayableToCustomer(
           Number(s.amountPayableToCustomer || 0) > 0 ? String(s.amountPayableToCustomer) : ''
@@ -406,9 +420,35 @@ export default function RecordSale() {
   const discountAmt = hasExchange
     ? Number(editingSale?.discount || 0)
     : Math.min(subtotal, Math.max(0, Number(discount || 0)));
+  const rawTotal = hasExchange
+    ? Number(editingSale?.totalAmount || 0) - Number(editingSale?.roundOff || 0)
+    : Number(Math.max(0, subtotal - discountAmt).toFixed(2));
+  const rawNetBeforeCredit = rawTotal;
+  const creditAppliedPreviewBase = isEdit
+    ? Number(editingSale?.appliedStoreCredit || 0)
+    : selectedCredit
+    ? Number(Math.min(Number(selectedCredit.storeCreditBalance || 0), rawNetBeforeCredit).toFixed(2))
+    : 0;
+  const rawPayableBeforeRound = Number(Math.max(0, rawTotal - creditAppliedPreviewBase).toFixed(2));
+  const hasDecimalTotal =
+    !hasExchange &&
+    rawPayableBeforeRound > 0 &&
+    Math.abs(rawPayableBeforeRound - Math.round(rawPayableBeforeRound)) > 0.001;
+  const floorPayableTarget = Math.floor(rawPayableBeforeRound);
+  const ceilPayableTarget = Math.ceil(rawPayableBeforeRound);
+  const roundOffNum = hasExchange
+    ? Number(editingSale?.roundOff || 0)
+    : !hasDecimalTotal
+    ? 0
+    : roundMode === 'down'
+    ? Number((floorPayableTarget - rawPayableBeforeRound).toFixed(2))
+    : roundMode === 'up'
+    ? Number((ceilPayableTarget - rawPayableBeforeRound).toFixed(2))
+    : 0;
+
   const totalAmount = hasExchange
     ? Number(editingSale?.totalAmount || 0)
-    : Number(Math.max(0, subtotal - discountAmt).toFixed(2));
+    : Number(Math.max(0, rawTotal + roundOffNum).toFixed(2));
   const creditApplied = isEdit
     ? Number(editingSale?.appliedStoreCredit || 0)
     : selectedCredit
@@ -439,15 +479,35 @@ export default function RecordSale() {
   const totalCgst = Number((gstSummary.gst / 2).toFixed(2));
   const totalSgst = Number((gstSummary.gst - totalCgst).toFixed(2));
 
-  const paidNow =
-    paymentStatus === 'Pending'
-      ? 0
-      : paymentStatus === 'Partial'
-      ? Math.max(0, Number(amountPaid || 0))
-      : netPayableAfterCredit;
+  const hasCashCounter = cashGiven !== '' || changeReturned !== '';
+  const cashGivenNum = Math.max(0, Number(cashGiven || 0));
+  const changeReturnedNum = Math.max(0, Number(changeReturned || 0));
+
+  const paidNow = hasCashCounter
+    ? Math.max(0, Number((cashGivenNum - changeReturnedNum).toFixed(2)))
+    : paymentStatus === 'Pending'
+    ? 0
+    : paymentStatus === 'Partial'
+    ? Math.max(0, Number(amountPaid || 0))
+    : netPayableAfterCredit;
+
+  const effectivePaymentStatus = hasCashCounter
+    ? paidNow >= netPayableAfterCredit
+      ? 'Paid'
+      : paidNow === 0
+      ? 'Pending'
+      : 'Partial'
+    : paymentStatus;
+
   const customerPayLaterDue =
-    paymentStatus === 'Paid' ? 0 : Math.max(0, Number((netPayableAfterCredit - paidNow).toFixed(2)));
-  const shopToPayCustomer = Math.max(0, Number(amountPayableToCustomer || 0));
+    effectivePaymentStatus === 'Paid'
+      ? 0
+      : Math.max(0, Number((netPayableAfterCredit - paidNow).toFixed(2)));
+  const shopToPayCustomer = hasCashCounter
+    ? paidNow > netPayableAfterCredit
+      ? Number((paidNow - netPayableAfterCredit).toFixed(2))
+      : 0
+    : Math.max(0, Number(amountPayableToCustomer || 0));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -487,9 +547,12 @@ export default function RecordSale() {
           isUnlisted: Boolean(i.isUnlisted),
         })),
         discount: discountAmt,
+        roundOff: roundOffNum,
         paymentMode,
-        paymentStatus,
-        payLater: paymentStatus === 'Pending' || customerPayLaterDue > 0,
+        paymentStatus: effectivePaymentStatus,
+        payLater: effectivePaymentStatus === 'Pending' || customerPayLaterDue > 0,
+        cashGiven: hasCashCounter ? cashGivenNum : undefined,
+        changeReturned: hasCashCounter ? changeReturnedNum : undefined,
         amountPaid: paidNow,
         amountPayableToCustomer: shopToPayCustomer,
         customerBalanceNote,
@@ -543,6 +606,9 @@ export default function RecordSale() {
     setPaymentMode('Cash');
     setPaymentStatus('Paid');
     setDiscount('');
+    setRoundMode('');
+    setCashGiven('');
+    setChangeReturned('');
     setAmountPaid('');
     setAmountPayableToCustomer('');
     setCustomerBalanceNote('');
@@ -1540,12 +1606,25 @@ export default function RecordSale() {
                   <label className="input-label" style={{ fontSize: '0.73rem' }}>Payment Status</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
                     {PAYMENT_STATUSES.map((st) => {
-                      const active = paymentStatus === st.value;
+                      const active = effectivePaymentStatus === st.value;
                       return (
                         <button
                           key={st.value}
                           type="button"
-                          onClick={() => setPaymentStatus(st.value)}
+                          onClick={() => {
+                            setPaymentStatus(st.value);
+                            if (st.value === 'Paid') {
+                              setCashGiven('');
+                              setChangeReturned('');
+                              setAmountPayableToCustomer('');
+                            } else if (st.value === 'Pending') {
+                              setCashGiven('0');
+                              setChangeReturned('');
+                            } else {
+                              if (cashGiven === '0') setCashGiven('');
+                              document.getElementById('sale-money-given')?.focus();
+                            }
+                          }}
                           style={{
                             padding: '7px 6px',
                             borderRadius: 8,
@@ -1564,51 +1643,155 @@ export default function RecordSale() {
                   </div>
                 </div>
 
-                {paymentStatus === 'Partial' && (
-                  <div style={{ marginBottom: 12 }}>
-                    <label className="input-label" style={{ fontSize: '0.73rem' }}>Amount Paid Now (₹)</label>
-                    <input
-                      className="input-field"
-                      type="number"
-                      min="0"
-                      max={totalAmount}
-                      step="0.01"
-                      placeholder="0.00"
-                      value={amountPaid}
-                      onChange={(e) => setAmountPaid(e.target.value)}
-                    />
-                  </div>
-                )}
+                {/* Discount + Auto Decimal Round Off */}
+                <div style={{ marginBottom: 12 }}>
+                  <label className="input-label" style={{ fontSize: '0.73rem', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Tag size={11} /> Discount (₹)
+                  </label>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min="0"
+                    max={subtotal || undefined}
+                    step="0.01"
+                    disabled={hasExchange}
+                    placeholder="0"
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value)}
+                  />
+                  {hasDecimalTotal && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: '#f8fafc',
+                        border: '1px solid var(--color-border)',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-ash)', marginBottom: 6, display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Decimal Payable (₹{rawPayableBeforeRound.toFixed(2)})</span>
+                        {roundMode !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => setRoundMode('')}
+                            style={{ background: 'none', border: 'none', color: '#dc2626', fontWeight: 700, fontSize: '0.68rem', cursor: 'pointer', padding: 0 }}
+                          >
+                            Reset Exact
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => setRoundMode((m) => (m === 'down' ? '' : 'down'))}
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 7,
+                            fontSize: '0.73rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: roundMode === 'down' ? '1.5px solid #15803d' : '1px solid var(--color-border)',
+                            background: roundMode === 'down' ? '#dcfce7' : '#ffffff',
+                            color: roundMode === 'down' ? '#15803d' : 'var(--color-dark)',
+                          }}
+                        >
+                          Round Down → ₹{floorPayableTarget}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRoundMode((m) => (m === 'up' ? '' : 'up'))}
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 7,
+                            fontSize: '0.73rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: roundMode === 'up' ? '1.5px solid #1d4ed8' : '1px solid var(--color-border)',
+                            background: roundMode === 'up' ? '#dbeafe' : '#ffffff',
+                            color: roundMode === 'up' ? '#1d4ed8' : 'var(--color-dark)',
+                          }}
+                        >
+                          Round Up → ₹{ceilPayableTarget}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-                  <div>
-                    <label className="input-label" style={{ fontSize: '0.73rem', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <Tag size={11} /> Discount (₹)
-                    </label>
-                    <input
-                      className="input-field"
-                      type="number"
-                      min="0"
-                      max={subtotal || undefined}
-                      step="0.01"
-                      disabled={hasExchange}
-                      placeholder="0"
-                      value={discount}
-                      onChange={(e) => setDiscount(e.target.value)}
-                    />
+                {/* Cash Counter: Money Given & Change Returned -> Auto Paid / Due / Change Owed */}
+                <div
+                  style={{
+                    marginBottom: 12,
+                    padding: 12,
+                    borderRadius: 10,
+                    background: 'var(--color-surface)',
+                    border: '1px solid var(--color-border)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--color-dark)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Money Given &amp; Change Counter
                   </div>
-                  <div>
-                    <label className="input-label" style={{ fontSize: '0.73rem' }}>Pay Customer (₹)</label>
-                    <input
-                      className="input-field"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Change / Return"
-                      value={amountPayableToCustomer}
-                      onChange={(e) => setAmountPayableToCustomer(e.target.value)}
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div>
+                      <label className="input-label" style={{ fontSize: '0.7rem' }}>Customer Gave (₹)</label>
+                      <input
+                        id="sale-money-given"
+                        className="input-field"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder={String(netPayableAfterCredit)}
+                        value={cashGiven}
+                        onChange={(e) => setCashGiven(e.target.value)}
+                        style={{ fontWeight: 700, background: '#ffffff' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="input-label" style={{ fontSize: '0.7rem' }}>Change Returned (₹)</label>
+                      <input
+                        className="input-field"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0"
+                        value={changeReturned}
+                        onChange={(e) => setChangeReturned(e.target.value)}
+                        style={{ fontWeight: 700, background: '#ffffff' }}
+                      />
+                    </div>
                   </div>
+
+                  {(hasCashCounter || customerPayLaterDue > 0 || shopToPayCustomer > 0) && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        paddingTop: 8,
+                        borderTop: '1px dashed var(--color-border)',
+                        fontSize: '0.75rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 3,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: 700 }}>
+                        <span>Net Paid (In Cash):</span>
+                        <span>{fmt(paidNow)}</span>
+                      </div>
+                      {customerPayLaterDue > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309', fontWeight: 800 }}>
+                          <span>Customer Due (Pay Later):</span>
+                          <span>{fmt(customerPayLaterDue)}</span>
+                        </div>
+                      )}
+                      {shopToPayCustomer > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#1d4ed8', fontWeight: 800 }}>
+                          <span>Change Due to Customer:</span>
+                          <span>{fmt(shopToPayCustomer)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {(customerPayLaterDue > 0 || shopToPayCustomer > 0) && (
@@ -1664,6 +1847,12 @@ export default function RecordSale() {
                       <span>-{fmt(discountAmt)}</span>
                     </div>
                   )}
+                  {roundOffNum !== 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1', fontWeight: 600 }}>
+                      <span>Round Off</span>
+                      <span>{roundOffNum > 0 ? `+${fmt(roundOffNum)}` : `-${fmt(Math.abs(roundOffNum))}`}</span>
+                    </div>
+                  )}
                   {creditApplied > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', color: '#7dd3fc', fontWeight: 700 }}>
                       <span>Store Credit ({creditInvoiceLabel || 'Old Bill'})</span>
@@ -1682,9 +1871,9 @@ export default function RecordSale() {
                       </div>
                     </>
                   )}
-                  {paymentStatus !== 'Paid' && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#93c5fd' }}>
-                      <span>Paid Now</span>
+                  {(effectivePaymentStatus !== 'Paid' || hasCashCounter) && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#93c5fd', fontWeight: 600 }}>
+                      <span>Net Cash Paid{hasCashCounter && changeReturnedNum > 0 ? ` (${fmt(cashGivenNum)} - ${fmt(changeReturnedNum)})` : ''}</span>
                       <span>{fmt(paidNow)}</span>
                     </div>
                   )}

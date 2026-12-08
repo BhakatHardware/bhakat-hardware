@@ -370,6 +370,7 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   const finalTaxable = Number((sale.totalTaxableAmount && finalGst > 0 ? sale.totalTaxableAmount : totalTaxable).toFixed(2));
   const grossSubtotal = Number(sale.subtotal ?? Number(sale.totalAmount || 0) + Number(sale.discount || 0));
   const discountAmt = Number(sale.discount || 0);
+  const roundOffAmt = Number(sale.roundOff || 0);
   const billTotal = Number(sale.totalAmount || 0);
   const appliedCredit = Number(sale.appliedStoreCredit || 0);
   const netPayable = Number(Math.max(0, billTotal - appliedCredit).toFixed(2));
@@ -377,11 +378,14 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   b.hr('-');
   b.row(`Total Items: ${(sale.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
 
-  if (discountAmt > 0 || appliedCredit > 0 || finalGst > 0) {
+  if (discountAmt > 0 || roundOffAmt !== 0 || appliedCredit > 0 || finalGst > 0) {
     b.row('Gross Subtotal:', fmtRs(grossSubtotal));
   }
   if (discountAmt > 0) {
     b.row('Less Discount:', `-${fmtRs(discountAmt)}`);
+  }
+  if (roundOffAmt !== 0) {
+    b.row('Round Off:', roundOffAmt > 0 ? `+${fmtRs(roundOffAmt)}` : `-${fmtRs(Math.abs(roundOffAmt))}`);
   }
 
   if (finalGst > 0) {
@@ -429,7 +433,15 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   b.bold(true).line('PAYMENT & BALANCE DETAILS').bold(false);
   b.row('Payment Mode:', sale.paymentMode || 'Cash');
   b.row('Payment Status:', statusDesc);
-  b.row('Amount Paid:', fmtRs(paidAmt));
+  if (Number(sale.cashGiven) > 0) {
+    b.row('Customer Gave:', fmtRs(sale.cashGiven));
+    if (Number(sale.changeReturned) > 0) {
+      b.row('Change Returned Now:', `-${fmtRs(sale.changeReturned)}`);
+    }
+    b.row('Net Paid (Cash Kept):', fmtRs(paidAmt));
+  } else {
+    b.row('Amount Paid:', fmtRs(paidAmt));
+  }
 
   if (dueAmt > 0) {
     b.bold(true).row('Customer Due (Pay Later):', fmtRs(dueAmt)).bold(false);
