@@ -5,10 +5,11 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   Receipt, Printer, Plus, ShoppingCart, Eye, Pencil, RefreshCw,
-  Search, X, User, Phone, ArrowLeftRight, CheckCircle2,
+  Search, X, User, Phone, MapPin, ArrowLeftRight, CheckCircle2,
   Coins, Clock, Trash2, AlertCircle
 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
+import CashBoxSelector from '../../components/common/CashBoxSelector';
 import DateRangeFilter from '../../components/common/DateRangeFilter';
 import { PRODUCT_UNITS } from '../../utils/units';
 
@@ -38,6 +39,7 @@ export default function SalesHistory() {
   const [repSearchQ, setRepSearchQ] = useState('');
   const [repSearchResults, setRepSearchResults] = useState([]);
   const [extraPaymentMode, setExtraPaymentMode] = useState('Cash');
+  const [extraCashBox, setExtraCashBox] = useState('owner');
   const [extraPayLater, setExtraPayLater] = useState(false);
   const [repNote, setRepNote] = useState('');
   const [savingRep, setSavingRep] = useState(false);
@@ -98,6 +100,7 @@ export default function SalesHistory() {
     setRepSearchQ('');
     setRepSearchResults([]);
     setExtraPaymentMode('Cash');
+    setExtraCashBox('owner');
     setExtraPayLater(false);
     setRepNote('');
     setReplaceSale(sale);
@@ -206,6 +209,7 @@ export default function SalesHistory() {
         returnedItems: chosenReturns,
         replacementItems: chosenReps,
         extraPaymentMode,
+        extraCashBox: extraPaymentMode === 'Cash' && !extraPayLater ? extraCashBox : 'owner',
         extraPayLater,
         note: repNote,
       });
@@ -240,6 +244,7 @@ export default function SalesHistory() {
       sale.invoiceNumber?.toLowerCase().includes(lower) ||
       sale.customerName?.toLowerCase().includes(lower) ||
       sale.customerPhone?.toLowerCase().includes(lower) ||
+      sale.customerAddress?.toLowerCase().includes(lower) ||
       sale.items?.some((it) => it.productName?.toLowerCase().includes(lower))
     );
   });
@@ -324,7 +329,7 @@ export default function SalesHistory() {
             <input
               className="input-field"
               style={{ paddingLeft: 38, paddingRight: searchQ ? 34 : 12, background: 'var(--color-surface)' }}
-              placeholder="Search by bill #, customer name, mobile, or item..."
+              placeholder="Search by bill #, customer name, mobile, address, or item..."
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
             />
@@ -418,6 +423,9 @@ export default function SalesHistory() {
                 <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-dark)' }}>
                   {sale.customerName || 'Walk-in Customer'}
                 </div>
+                {sale.customerAddress && (
+                  <div style={{ fontSize: '0.73rem', color: 'var(--color-ash)' }}>{sale.customerAddress}</div>
+                )}
                 <div style={{ fontSize: '0.72rem', color: 'var(--color-ash)' }}>
                   {new Date(sale.saleDate).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   {' · '}{sale.items?.length} item(s) · {sale.paymentMode}
@@ -521,6 +529,11 @@ export default function SalesHistory() {
                   <td>
                     <div style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--color-dark)' }}>{sale.customerName || 'Walk-in Customer'}</div>
                     {sale.customerPhone && <div style={{ fontSize: '0.72rem', color: 'var(--color-ash)' }}>{sale.customerPhone}</div>}
+                    {sale.customerAddress && (
+                      <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)', maxWidth: 180, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={sale.customerAddress}>
+                        {sale.customerAddress}
+                      </div>
+                    )}
                   </td>
                   <td style={{ fontSize: '0.8rem', color: 'var(--color-ash)', whiteSpace: 'nowrap' }}>
                     {new Date(sale.saleDate).toLocaleDateString('en-IN')}
@@ -530,6 +543,9 @@ export default function SalesHistory() {
                   </td>
                   <td>
                     <div style={{ fontWeight: 800, color: '#15803d' }}>{fmt(sale.totalAmount)}</div>
+                    {Number(sale.extraCharges?.total) > 0 && (
+                      <div style={{ fontSize: '0.68rem', color: '#0369a1' }}>Extra: +{fmt(sale.extraCharges.total)}</div>
+                    )}
                     {sale.discount > 0 && (
                       <div style={{ fontSize: '0.68rem', color: '#dc2626' }}>Disc: -{fmt(sale.discount)}</div>
                     )}
@@ -659,12 +675,19 @@ export default function SalesHistory() {
                         <Phone size={12} /> {viewSale.customerPhone}
                       </div>
                     )}
+                    {viewSale.customerAddress && (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--color-ash)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                        <MapPin size={12} /> {viewSale.customerAddress}
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
                     <div style={{ fontSize: '0.68rem', color: 'var(--color-ash)', fontWeight: 700, textTransform: 'uppercase' }}>Payment Mode &amp; Paid</div>
                     <div style={{ fontWeight: 700, fontSize: '0.96rem', marginTop: 3 }}>
-                      {viewSale.paymentMode} · Paid {fmt(viewSale.amountPaid)}
+                      {viewSale.paymentMode}
+                      {viewSale.paymentMode === 'Cash' && viewSale.cashBox === 'manager' ? ' (Manager Box)' : ''}
+                      {' · '}Paid {fmt(viewSale.amountPaid)}
                     </div>
                     {Number(viewSale.cashGiven) > 0 && (
                       <div style={{ fontSize: '0.73rem', color: 'var(--color-dark-muted)', marginTop: 2 }}>
@@ -770,7 +793,22 @@ export default function SalesHistory() {
                 {/* Totals & Tax Summary */}
                 <div style={{ padding: 14, borderRadius: 10, background: 'var(--color-surface)', border: '1px solid var(--color-border)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, fontSize: '0.82rem' }}>
                   <div className="space-y-1">
-                    <div className="flex justify-between"><span>Subtotal:</span><b>{fmt(viewSale.subtotal)}</b></div>
+                    <div className="flex justify-between"><span>Items Subtotal:</span><b>{fmt(viewSale.subtotal)}</b></div>
+                    {Number(viewSale.extraCharges?.packing?.amount) > 0 && (
+                      <div className="flex justify-between" style={{ color: '#0369a1' }}>
+                        <span>Packing Charge:</span><b>+{fmt(viewSale.extraCharges.packing.amount)}</b>
+                      </div>
+                    )}
+                    {Number(viewSale.extraCharges?.delivery?.amount) > 0 && (
+                      <div className="flex justify-between" style={{ color: '#0369a1' }}>
+                        <span>Delivery Charge:</span><b>+{fmt(viewSale.extraCharges.delivery.amount)}</b>
+                      </div>
+                    )}
+                    {Number(viewSale.extraCharges?.other?.amount) > 0 && (
+                      <div className="flex justify-between" style={{ color: '#0369a1' }}>
+                        <span>{viewSale.extraCharges.other.label || 'Other'}:</span><b>+{fmt(viewSale.extraCharges.other.amount)}</b>
+                      </div>
+                    )}
                     {Number(viewSale.discount) > 0 && (
                       <div className="flex justify-between" style={{ color: '#dc2626' }}><span>Discount:</span><b>-{fmt(viewSale.discount)}</b></div>
                     )}
@@ -1094,43 +1132,55 @@ export default function SalesHistory() {
                   </div>
 
                   {extraCustomerPays > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, borderTop: '1px solid #334155', fontSize: '0.8rem' }}>
-                      <span>Extra payment mode for {fmt(extraCustomerPays)}:</span>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        {['Cash', 'UPI'].map((m) => (
+                    <div style={{ paddingTop: 10, borderTop: '1px solid #334155', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span>Extra payment mode for {fmt(extraCustomerPays)}:</span>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          {['Cash', 'UPI'].map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => { setExtraPaymentMode(m); setExtraPayLater(false); }}
+                              style={{
+                                padding: '4px 12px',
+                                borderRadius: 6,
+                                border: 'none',
+                                cursor: 'pointer',
+                                fontWeight: 700,
+                                background: !extraPayLater && extraPaymentMode === m ? '#a3e635' : '#334155',
+                                color: !extraPayLater && extraPaymentMode === m ? '#0f172a' : '#e2e8f0',
+                              }}
+                            >
+                              {m}
+                            </button>
+                          ))}
                           <button
-                            key={m}
                             type="button"
-                            onClick={() => { setExtraPaymentMode(m); setExtraPayLater(false); }}
+                            onClick={() => setExtraPayLater((v) => !v)}
                             style={{
                               padding: '4px 12px',
                               borderRadius: 6,
                               border: 'none',
                               cursor: 'pointer',
                               fontWeight: 700,
-                              background: !extraPayLater && extraPaymentMode === m ? '#a3e635' : '#334155',
-                              color: !extraPayLater && extraPaymentMode === m ? '#0f172a' : '#e2e8f0',
+                              background: extraPayLater ? '#f59e0b' : '#334155',
+                              color: extraPayLater ? '#0f172a' : '#e2e8f0',
                             }}
                           >
-                            {m}
+                            Pay Later
                           </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => setExtraPayLater((v) => !v)}
-                          style={{
-                            padding: '4px 12px',
-                            borderRadius: 6,
-                            border: 'none',
-                            cursor: 'pointer',
-                            fontWeight: 700,
-                            background: extraPayLater ? '#f59e0b' : '#334155',
-                            color: extraPayLater ? '#0f172a' : '#e2e8f0',
-                          }}
-                        >
-                          Pay Later
-                        </button>
+                        </div>
                       </div>
+                      {!extraPayLater && extraPaymentMode === 'Cash' && (
+                        <div style={{ background: '#ffffff', padding: 8, borderRadius: 8, color: 'var(--color-dark)' }}>
+                          <CashBoxSelector
+                            value={extraCashBox}
+                            onChange={setExtraCashBox}
+                            label="Extra Cash Received In"
+                            compact
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
 

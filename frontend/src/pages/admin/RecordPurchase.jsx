@@ -5,11 +5,13 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   Search, Plus, Trash2, Truck, X, Printer, CheckCircle2,
-  Building2, Phone, FileText, CreditCard, Receipt, MapPin,
+  Building2, Phone, FileText, CreditCard, Receipt, MapPin, Blocks,
   ArrowRight, ArrowLeft, RotateCcw, PackagePlus, Calendar
 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
-import { PRODUCT_UNITS } from '../../utils/units';
+import BlockCbmConverter from '../../components/common/BlockCbmConverter';
+import CashBoxSelector from '../../components/common/CashBoxSelector';
+import { PRODUCT_UNITS, createInitialBlockState } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -43,6 +45,7 @@ export default function RecordPurchase() {
   const [purchaseDate, setPurchaseDate] = useState(() => toLocalDateTimeInput());
   const [shippingCost, setShippingCost] = useState(0);
   const [paymentMode, setPaymentMode] = useState('Cash');
+  const [cashBox, setCashBox] = useState('owner');
   const [paymentStatus, setPaymentStatus] = useState('Paid');
   const [amountPaid, setAmountPaid] = useState('');
   const [note, setNote] = useState('');
@@ -96,18 +99,27 @@ export default function RecordPurchase() {
             const pid = it.product?._id || it.product || null;
             const liveProd = pid ? prodById.get(String(pid)) : null;
             const prevQty = pid ? Number(prevMap[String(pid)] || 0) : 0;
-            const baseStock = Number(((liveProd?.totalStock || 0) - prevQty).toFixed(2));
+            const baseStock = Number(((liveProd?.totalStock || 0) - prevQty).toFixed(4));
+            const itemUnit = it.unit || liveProd?.unit || 'pcs';
 
             return {
               productId: pid,
               productName: it.productName || liveProd?.name || '',
               productSku: it.productSku || liveProd?.sku || '',
-              unit: it.unit || liveProd?.unit || 'pcs',
+              unit: itemUnit,
               currentStock: baseStock,
               purchasePrice: it.purchasePrice ?? 0,
               sellingPrice:
                 it.sellingPrice !== undefined && it.sellingPrice !== null ? String(it.sellingPrice) : '',
               quantity: Number(it.quantity || 1),
+              showBlockCalc: itemUnit === 'cbm',
+              dimensionNote: it.dimensionNote || '',
+              ...createInitialBlockState({
+                name: it.productName || liveProd?.name || '',
+                size: it.dimensionNote || liveProd?.size || '',
+                unit: itemUnit,
+                dimensionNote: it.dimensionNote || '',
+              }, it.purchasePrice),
             };
           })
         );
@@ -118,6 +130,7 @@ export default function RecordPurchase() {
         setPurchaseDate(toLocalDateTimeInput(p.purchaseDate || p.createdAt));
         setShippingCost(Number(p.shippingCost || 0));
         setPaymentMode(p.paymentMode || 'Cash');
+        setCashBox(p.cashBox === 'manager' ? 'manager' : 'owner');
         setPaymentStatus(p.paymentStatus || 'Paid');
         setAmountPaid(p.amountPaid !== undefined && p.paymentStatus === 'Partial' ? String(p.amountPaid) : '');
         setNote(p.note || '');
@@ -165,12 +178,14 @@ export default function RecordPurchase() {
   };
 
   const addItem = (product) => {
-    const baseStock = Number((Number(product.totalStock || 0) - Number(oldQtyMap[String(product._id)] || 0)).toFixed(2));
+    const baseStock = Number((Number(product.totalStock || 0) - Number(oldQtyMap[String(product._id)] || 0)).toFixed(4));
+    const itemUnit = product.unit || 'pcs';
+    const isBlockProduct = itemUnit === 'cbm' || /\b(block|aac)\b/i.test(product.name || '');
     setItems((prev) => {
       const existing = prev.find((i) => i.productId === product._id);
       if (existing) {
         return prev.map((i) =>
-          i.productId === product._id ? { ...i, quantity: Number(i.quantity) + 1 } : i
+          i.productId === product._id ? { ...i, quantity: Number((Number(i.quantity || 0) + 1).toFixed(4)) } : i
         );
       }
       return [
@@ -179,11 +194,14 @@ export default function RecordPurchase() {
           productId: product._id,
           productName: product.name,
           productSku: product.sku,
-          unit: product.unit || 'pcs',
+          unit: itemUnit,
           currentStock: baseStock,
           purchasePrice: product.purchasePrice || 0,
           sellingPrice: product.sellingPrice || '',
           quantity: 1,
+          showBlockCalc: isBlockProduct,
+          dimensionNote: '',
+          ...createInitialBlockState(product, product.purchasePrice),
         },
       ];
     });
@@ -217,7 +235,34 @@ export default function RecordPurchase() {
   };
 
   const updateItem = (idx, key, val) =>
-    setItems((prev) => prev.map((item, i) => (i === idx ? { ...item, [key]: val } : item)));
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const next = { ...item, [key]: val };
+        if (key === 'purchasePrice') {
+          if (String(next.unit || '').toLowerCase() === 'cbm') {
+            next.blockCbmRate = val === '' ? '' : String(val);
+          } else if (next.showBlockCalc && Number(next.blockPcsPerCbm || 0) > 0) {
+            next.blockCbmRate =
+              val === '' ? '' : String(Number((Number(val) * Number(next.blockPcsPerCbm)).toFixed(2)));
+          }
+        } else if (key === 'quantity') {
+          if (String(next.unit || '').toLowerCase() === 'cbm') {
+            next.blockCbm = val === '' ? '' : String(val);
+            next.blockPcs = '';
+            next.blockLastEdited = 'cbm';
+          } else {
+            next.blockPcs = val === '' ? '' : String(val);
+            next.blockCbm = '';
+            next.blockLastEdited = 'pcs';
+          }
+        }
+        return next;
+      })
+    );
+
+  const applyBlockConversion = (idx, patch) =>
+    setItems((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
 
   const removeItem = (idx) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
@@ -249,12 +294,14 @@ export default function RecordPurchase() {
         items: items.map((i) => ({
           productId: i.productId,
           productName: i.productName,
+          dimensionNote: i.dimensionNote || '',
           quantity: Number(i.quantity),
           purchasePrice: Number(i.purchasePrice || 0),
           sellingPrice: i.sellingPrice !== '' ? Number(i.sellingPrice) : undefined,
         })),
         shippingCost: freightAmt,
         paymentMode,
+        cashBox: paymentMode === 'Cash' ? cashBox : 'owner',
         paymentStatus,
         amountPaid: paidNow,
         note,
@@ -284,6 +331,7 @@ export default function RecordPurchase() {
     setPurchaseDate(toLocalDateTimeInput());
     setShippingCost(0);
     setPaymentMode('Cash');
+    setCashBox('owner');
     setPaymentStatus('Paid');
     setAmountPaid('');
     setNote('');
@@ -595,7 +643,7 @@ export default function RecordPurchase() {
                 <div className="space-y-3">
                   {items.map((item, idx) => {
                     const lineCost = Number(item.purchasePrice || 0) * Number(item.quantity || 0);
-                    const newStock = Number(item.currentStock || 0) + Number(item.quantity || 0);
+                    const newStock = Number((Number(item.currentStock || 0) + Number(item.quantity || 0)).toFixed(4));
 
                     return (
                       <motion.div
@@ -640,16 +688,44 @@ export default function RecordPurchase() {
                               </div>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => removeItem(idx)}
-                            className="btn-ghost"
-                            style={{ padding: 6, color: '#ef4444' }}
-                            title="Remove item"
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              onClick={() => updateItem(idx, 'showBlockCalc', !item.showBlockCalc)}
+                              className={item.showBlockCalc ? 'btn-primary' : 'btn-outline'}
+                              style={{
+                                padding: '5px 10px',
+                                fontSize: '0.72rem',
+                                gap: 4,
+                                borderRadius: 7,
+                                ...(item.showBlockCalc
+                                  ? { background: '#059669', color: '#ffffff', borderColor: '#059669' }
+                                  : { borderColor: '#6ee7b7', color: '#047857' }),
+                              }}
+                              title="Convert Blocks between CBM & Pieces"
+                            >
+                              <Blocks size={12} /> CBM ↔ Pcs
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeItem(idx)}
+                              className="btn-ghost"
+                              style={{ padding: 6, color: '#ef4444' }}
+                              title="Remove item"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
+
+                        {item.showBlockCalc && (
+                          <BlockCbmConverter
+                            item={item}
+                            rate={item.purchasePrice}
+                            mode="purchase"
+                            onApply={(patch) => applyBlockConversion(idx, patch)}
+                          />
+                        )}
 
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10, alignItems: 'end' }}>
                           <div>
@@ -657,7 +733,7 @@ export default function RecordPurchase() {
                             <input
                               className="input-field"
                               type="number"
-                              min="0.01"
+                              min="0.0001"
                               step="any"
                               value={item.quantity}
                               onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
@@ -671,7 +747,7 @@ export default function RecordPurchase() {
                               className="input-field"
                               type="number"
                               min="0"
-                              step="0.01"
+                              step="any"
                               value={item.purchasePrice}
                               onChange={(e) => updateItem(idx, 'purchasePrice', e.target.value)}
                               required
@@ -707,6 +783,11 @@ export default function RecordPurchase() {
                             </div>
                           </div>
                         </div>
+                        {item.dimensionNote && (
+                          <div style={{ marginTop: 8, fontSize: '0.72rem', fontWeight: 600, color: '#047857' }}>
+                            Block Spec: {item.dimensionNote}
+                          </div>
+                        )}
                       </motion.div>
                     );
                   })}
@@ -809,6 +890,16 @@ export default function RecordPurchase() {
                     ))}
                   </div>
                 </div>
+
+                {paymentMode === 'Cash' && (
+                  <div style={{ marginBottom: 12 }}>
+                    <CashBoxSelector
+                      value={cashBox}
+                      onChange={setCashBox}
+                      label="Pay Cash From (Drawer)"
+                    />
+                  </div>
+                )}
 
                 <div style={{ marginBottom: 12 }}>
                   <label className="input-label" style={{ fontSize: '0.73rem' }}>Payment Status</label>

@@ -546,6 +546,9 @@ export default function Purchases() {
                             <td style={{ fontSize: '0.78rem', color: 'var(--color-ash)' }}>{idx + 1}</td>
                             <td>
                               <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--color-dark)' }}>{item.productName}</div>
+                              {item.dimensionNote && (
+                                <div style={{ fontSize: '0.7rem', color: '#047857', fontWeight: 600 }}>{item.dimensionNote}</div>
+                              )}
                               {item.productSku && (
                                 <div style={{ fontSize: '0.7rem', fontFamily: 'monospace', color: 'var(--color-ash)' }}>{item.productSku}</div>
                               )}

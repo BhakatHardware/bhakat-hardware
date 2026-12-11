@@ -9,6 +9,8 @@ const debtSchema = new mongoose.Schema({
   status: { type: String, enum: ['Unpaid', 'Partial', 'Paid'], default: 'Unpaid' },
   history: [{
     amountPaid: Number,
+    paymentMode: { type: String, default: 'Cash' },
+    cashBox: { type: String, enum: ['owner', 'manager'], default: 'owner' },
     date: { type: Date, default: Date.now },
     note: String
   }]

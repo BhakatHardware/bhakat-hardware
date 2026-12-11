@@ -15,6 +15,7 @@ router.post('/', authMiddleware, async (req, res) => {
       items,
       shippingCost = 0,
       paymentMode = 'Cash',
+      cashBox = 'owner',
       paymentStatus = 'Paid',
       amountPaid,
       note,
@@ -47,7 +48,7 @@ router.post('/', authMiddleware, async (req, res) => {
       subtotal += lineCost;
 
       // Update inventory stock and latest purchase price (and selling price if provided)
-      product.totalStock = (product.totalStock || 0) + qty;
+      product.totalStock = Number(((product.totalStock || 0) + qty).toFixed(4));
       product.purchasePrice = costPerUnit;
       if (item.sellingPrice !== undefined && item.sellingPrice !== '' && !isNaN(Number(item.sellingPrice))) {
         product.sellingPrice = Number(item.sellingPrice);
@@ -59,6 +60,7 @@ router.post('/', authMiddleware, async (req, res) => {
         productName: product.name,
         productSku: product.sku || '',
         unit: product.unit || 'pcs',
+        dimensionNote: item.dimensionNote ? String(item.dimensionNote).trim() : '',
         quantity: qty,
         purchasePrice: costPerUnit,
         sellingPrice: item.sellingPrice !== undefined && item.sellingPrice !== '' ? Number(item.sellingPrice) : product.sellingPrice,
@@ -90,6 +92,7 @@ router.post('/', authMiddleware, async (req, res) => {
       shippingCost: ship,
       totalAmount,
       paymentMode: paymentMode || 'Cash',
+      cashBox: cashBox === 'manager' ? 'manager' : 'owner',
       paymentStatus: computedStatus,
       amountPaid: paid,
       amountDue,
@@ -201,6 +204,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
         items,
         shippingCost = 0,
         paymentMode = 'Cash',
+        cashBox,
         paymentStatus = 'Paid',
         amountPaid,
         note,
@@ -261,6 +265,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
           productName: product.name,
           productSku: product.sku || '',
           unit: product.unit || 'pcs',
+          dimensionNote: item.dimensionNote ? String(item.dimensionNote).trim() : '',
           quantity: qty,
           purchasePrice: costPerUnit,
           sellingPrice:
@@ -280,7 +285,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
         let dirty = false;
 
         if (newQty !== oldQty) {
-          product.totalStock = Math.max(0, Number((Number(product.totalStock || 0) - oldQty + newQty).toFixed(2)));
+          product.totalStock = Math.max(0, Number((Number(product.totalStock || 0) - oldQty + newQty).toFixed(4)));
           dirty = true;
         }
         const matchedInput = items.find((i) => String(i.productId) === pid);
@@ -325,6 +330,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
       purchase.shippingCost = ship;
       purchase.totalAmount = totalAmount;
       purchase.paymentMode = paymentMode || 'Cash';
+      purchase.cashBox = cashBox ? (cashBox === 'manager' ? 'manager' : 'owner') : purchase.cashBox || 'owner';
       purchase.paymentStatus = computedStatus;
       purchase.amountPaid = paid;
       purchase.amountDue = amountDue;

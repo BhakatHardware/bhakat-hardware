@@ -5,7 +5,8 @@ const purchaseItemSchema = new mongoose.Schema({
   productName: { type: String, required: true },
   productSku: { type: String, default: '' },
   unit: { type: String, default: 'pcs' },
-  quantity: { type: Number, required: true, min: 0.01 },
+  dimensionNote: { type: String, default: '' },
+  quantity: { type: Number, required: true, min: 0.0001 },
   purchasePrice: { type: Number, required: true, min: 0 },
   sellingPrice: { type: Number },
   totalCost: { type: Number, required: true, min: 0 },
@@ -27,6 +28,11 @@ const purchaseSchema = new mongoose.Schema({
     type: String,
     enum: ['Cash', 'UPI', 'Credit', 'Bank Transfer', 'Cheque', 'Other'],
     default: 'Cash',
+  },
+  cashBox: {
+    type: String,
+    enum: ['owner', 'manager'],
+    default: 'owner',
   },
   paymentStatus: {
     type: String,

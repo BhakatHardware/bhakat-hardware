@@ -6,6 +6,67 @@ import authMiddleware from '../middleware/middleware.auth.js';
 
 const router = express.Router();
 
+const normalizeExtraCharges = (raw) => {
+  const packingAmt =
+    raw?.packing?.enabled !== false
+      ? Math.max(0, Number(Number(raw?.packing?.amount || 0).toFixed(2)))
+      : 0;
+  const deliveryAmt =
+    raw?.delivery?.enabled !== false
+      ? Math.max(0, Number(Number(raw?.delivery?.amount || 0).toFixed(2)))
+      : 0;
+  const otherAmt =
+    raw?.other?.enabled !== false
+      ? Math.max(0, Number(Number(raw?.other?.amount || 0).toFixed(2)))
+      : 0;
+  const otherLabel = String(raw?.other?.label || 'Other').trim() || 'Other';
+  const total = Number((packingAmt + deliveryAmt + otherAmt).toFixed(2));
+
+  return {
+    packing: { enabled: packingAmt > 0, amount: packingAmt },
+    delivery: { enabled: deliveryAmt > 0, amount: deliveryAmt },
+    other: { enabled: otherAmt > 0, label: otherLabel, amount: otherAmt },
+    total,
+  };
+};
+
+const computeSaleSummary = ({
+  subtotal,
+  extraChargesTotal,
+  discount,
+  roundOff,
+  totalTaxableAmount,
+  totalGstAmount,
+  totalCost,
+}) => {
+  const sub = Number(Number(subtotal || 0).toFixed(2));
+  const extra = Math.max(0, Number(Number(extraChargesTotal || 0).toFixed(2)));
+  const discountAmt = Math.min(sub + extra, Math.max(0, Number(discount || 0)));
+  const roundOffNum = Number(Number(roundOff || 0).toFixed(2));
+  const totalAmount = Number(Math.max(0, sub + extra - discountAmt + roundOffNum).toFixed(2));
+  // Keep extra pass-through charges (packing/delivery/other) in bill total without inflating item profit
+  const totalProfit = Number((totalAmount - extra - Number(totalCost || 0)).toFixed(2));
+
+  let finalTaxable = Number(totalTaxableAmount || 0);
+  let finalGst = Number(totalGstAmount || 0);
+  const itemsNetAfterDisc = Math.max(0, totalAmount - extra);
+  if (itemsNetAfterDisc !== sub && sub > 0 && finalGst > 0) {
+    const ratio = Math.max(0, itemsNetAfterDisc / sub);
+    finalTaxable = Number((finalTaxable * ratio).toFixed(2));
+    finalGst = Number((finalGst * ratio).toFixed(2));
+  }
+
+  return {
+    subtotal: sub,
+    discountAmt: Number(discountAmt.toFixed(2)),
+    roundOffNum,
+    totalAmount,
+    totalProfit,
+    totalTaxableAmount: Number(finalTaxable.toFixed(2)),
+    totalGstAmount: Number(finalGst.toFixed(2)),
+  };
+};
+
 const computeInclusiveGst = (lineRevenue, gstIncluded, gstRate) => {
   const rev = Number(lineRevenue || 0);
   const rate = gstIncluded ? Math.max(0, Number(gstRate) || 0) : 0;
@@ -171,12 +232,15 @@ router.post('/', authMiddleware, async (req, res) => {
     const {
       customerName,
       customerPhone,
+      customerAddress,
       items,
+      extraCharges,
       discount,
       roundOff,
       appliedCreditSaleId,
       appliedStoreCredit,
       paymentMode,
+      cashBox,
       paymentStatus,
       payLater,
       cashGiven,
@@ -220,7 +284,7 @@ router.post('/', authMiddleware, async (req, res) => {
 
         // Allow selling out-of-stock items into negative stock
         if (!product.isIndigenous) {
-          product.totalStock = Number((Number(product.totalStock || 0) - qty).toFixed(2));
+          product.totalStock = Number((Number(product.totalStock || 0) - qty).toFixed(4));
         }
         // Permanently update selling price in Inventory only if explicitly requested
         if (item.updatePricePermanently === true && !isNaN(built.doc.sellingPrice) && built.doc.sellingPrice >= 0) {
@@ -244,10 +308,24 @@ router.post('/', authMiddleware, async (req, res) => {
       }
     }
 
-    const discountAmt = Math.min(subtotal, Math.max(0, Number(discount || 0)));
-    const roundOffNum = Number(Number(roundOff || 0).toFixed(2));
-    const totalAmount = Number(Math.max(0, subtotal - discountAmt + roundOffNum).toFixed(2));
-    const totalProfit = Number((totalAmount - totalCost).toFixed(2));
+    const normalizedExtra = normalizeExtraCharges(extraCharges);
+    const {
+      subtotal: finalSubtotal,
+      discountAmt,
+      roundOffNum,
+      totalAmount,
+      totalProfit,
+      totalTaxableAmount: finalTaxableAmount,
+      totalGstAmount: finalGstAmount,
+    } = computeSaleSummary({
+      subtotal,
+      extraChargesTotal: normalizedExtra.total,
+      discount,
+      roundOff,
+      totalTaxableAmount,
+      totalGstAmount,
+      totalCost,
+    });
 
     // Apply existing store credit from an earlier return/replacement bill if selected
     let creditUsed = 0;
@@ -282,13 +360,6 @@ router.post('/', authMiddleware, async (req, res) => {
 
     const netPayableAfterCredit = Number(Math.max(0, totalAmount - creditUsed).toFixed(2));
 
-    // Scale included GST/taxable proportionally if a bill discount or round-off is applied
-    if (totalAmount !== subtotal && subtotal > 0 && totalGstAmount > 0) {
-      const ratio = totalAmount / subtotal;
-      totalTaxableAmount = Number((totalTaxableAmount * ratio).toFixed(2));
-      totalGstAmount = Number((totalGstAmount * ratio).toFixed(2));
-    }
-
     const { status, paid, due, shopPayable, isPayLater, cashGivenVal, changeReturnedVal } = buildPaymentSettlement({
       paymentStatus,
       payLater,
@@ -300,20 +371,23 @@ router.post('/', authMiddleware, async (req, res) => {
     });
 
     const sale = new Sale({
-      customerName: customerName || 'Walk-in Customer',
-      customerPhone: customerPhone || '',
+      customerName: customerName?.trim() || 'Walk-in Customer',
+      customerPhone: customerPhone?.trim() || '',
+      customerAddress: customerAddress?.trim() || '',
       items: saleItems,
-      subtotal,
-      discount: Number(discountAmt.toFixed(2)),
+      subtotal: finalSubtotal,
+      extraCharges: normalizedExtra,
+      discount: discountAmt,
       roundOff: roundOffNum,
       appliedStoreCredit: creditUsed,
       appliedCreditInvoice: creditInvoice,
       totalAmount,
-      totalTaxableAmount: Number(totalTaxableAmount.toFixed(2)),
-      totalGstAmount: Number(totalGstAmount.toFixed(2)),
-      totalCost,
+      totalTaxableAmount: finalTaxableAmount,
+      totalGstAmount: finalGstAmount,
+      totalCost: Number(totalCost.toFixed(2)),
       totalProfit,
       paymentMode: paymentMode || 'Cash',
+      cashBox: cashBox === 'manager' ? 'manager' : 'owner',
       paymentStatus: status,
       payLater: isPayLater,
       cashGiven: cashGivenVal,
@@ -406,7 +480,7 @@ router.post('/:saleId/resolve-unlisted/:itemId', authMiddleware, async (req, res
     saleItem.isRecordedInInventory = true;
 
     sale.totalCost = sale.items.reduce((s, it) => s + Number(it.totalCost || 0), 0);
-    sale.totalProfit = sale.totalAmount - sale.totalCost;
+    sale.totalProfit = Number((Number(sale.totalAmount || 0) - Number(sale.extraCharges?.total || 0) - sale.totalCost).toFixed(2));
 
     await sale.save();
     res.json({ message: 'Item recorded in Inventory & linked to sale!', product: linkedProduct, sale });
@@ -479,7 +553,7 @@ router.get('/popular-products', authMiddleware, async (req, res) => {
 router.get('/store-credits', authMiddleware, async (req, res) => {
   try {
     const credits = await Sale.find({ storeCreditBalance: { $gt: 0 } })
-      .select('invoiceNumber customerName customerPhone storeCreditBalance saleDate')
+      .select('invoiceNumber customerName customerPhone customerAddress storeCreditBalance saleDate')
       .sort({ saleDate: -1 });
     res.json(credits);
   } catch (err) {
@@ -494,6 +568,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
       returnedItems = [],
       replacementItems = [],
       extraPaymentMode = 'Cash',
+      extraCashBox = 'owner',
       extraPayLater = false,
       note = '',
     } = req.body;
@@ -520,7 +595,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
         });
       }
 
-      saleItem.returnedQuantity = Number((alreadyReturned + qty).toFixed(2));
+      saleItem.returnedQuantity = Number((alreadyReturned + qty).toFixed(4));
       const amt = Number((qty * Number(saleItem.sellingPrice || 0)).toFixed(2));
       returnedValue = Number((returnedValue + amt).toFixed(2));
 
@@ -528,7 +603,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
       if (shouldRestock && saleItem.product) {
         const prod = await Product.findById(saleItem.product);
         if (prod && !prod.isIndigenous) {
-          prod.totalStock = Number((Number(prod.totalStock || 0) + qty).toFixed(2));
+          prod.totalStock = Number((Number(prod.totalStock || 0) + qty).toFixed(4));
           await prod.save();
           returnedCostReduction += qty * Number(saleItem.purchasePrice || 0);
         }
@@ -559,7 +634,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
         const prod = await Product.findById(rep.productId);
         if (!prod) return res.status(404).json({ message: `Replacement product ${rep.productId} not found.` });
         if (!prod.isIndigenous) {
-          prod.totalStock = Number((Number(prod.totalStock || 0) - qty).toFixed(2));
+          prod.totalStock = Number((Number(prod.totalStock || 0) - qty).toFixed(4));
           await prod.save();
           touchedRepProducts.set(prod._id.toString(), prod);
         }
@@ -671,7 +746,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
     }
 
     sale.totalCost = Number(Math.max(0, Number(sale.totalCost || 0) - returnedCostReduction + replacementCostAdded).toFixed(2));
-    sale.totalProfit = Number((Number(sale.totalAmount || 0) - sale.totalCost).toFixed(2));
+    sale.totalProfit = Number((Number(sale.totalAmount || 0) - Number(sale.extraCharges?.total || 0) - sale.totalCost).toFixed(2));
 
     sale.replacements.push({
       date: new Date(),
@@ -682,6 +757,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
       replacementValue,
       extraPaid: extraPaidNow,
       extraPaymentMode: extraPaymentMode || 'Cash',
+      extraCashBox: extraCashBox === 'manager' ? 'manager' : 'owner',
       creditIssued,
       creditRedeemed,
     });
@@ -699,6 +775,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
       if (!sameDay) {
         await new Cashflow({
           type: 'Cash In',
+          cashBox: extraCashBox === 'manager' ? 'manager' : 'owner',
           direction: 'in',
           amount: extraPaidNow,
           title: `Replacement Extra Cash (${sale.invoiceNumber})`,
@@ -718,7 +795,7 @@ router.post('/:id/replacement', authMiddleware, async (req, res) => {
 // POST /api/sales/:id/settle — Collect customer Pay-Later due OR settle shop's payable balance to customer
 router.post('/:id/settle', authMiddleware, async (req, res) => {
   try {
-    const { action = 'collect_due', amount, paymentMode = 'Cash', note = '' } = req.body;
+    const { action = 'collect_due', amount, paymentMode = 'Cash', cashBox = 'owner', note = '' } = req.body;
     const payAmt = Number(amount || 0);
     if (!payAmt || payAmt <= 0 || isNaN(payAmt)) {
       return res.status(400).json({ message: 'Enter a valid amount greater than 0.' });
@@ -750,6 +827,7 @@ router.post('/:id/settle', authMiddleware, async (req, res) => {
       if (paymentMode === 'Cash' && !sameDay) {
         await new Cashflow({
           type: 'Cash In',
+          cashBox: cashBox === 'manager' ? 'manager' : 'owner',
           direction: 'in',
           amount: collected,
           title: `Bill Due Collected (${sale.invoiceNumber})`,
@@ -773,6 +851,7 @@ router.post('/:id/settle', authMiddleware, async (req, res) => {
       if (paymentMode === 'Cash') {
         await new Cashflow({
           type: 'Cash Out',
+          cashBox: cashBox === 'manager' ? 'manager' : 'owner',
           direction: 'out',
           amount: paidBack,
           title: `Paid Customer Balance (${sale.invoiceNumber})`,
@@ -798,10 +877,13 @@ router.put('/:id', authMiddleware, async (req, res) => {
     const {
       customerName,
       customerPhone,
+      customerAddress,
       items,
+      extraCharges,
       discount,
       roundOff,
       paymentMode,
+      cashBox,
       paymentStatus,
       payLater,
       cashGiven,
@@ -833,7 +915,10 @@ router.put('/:id', authMiddleware, async (req, res) => {
 
       existingSale.customerName = customerName?.trim() || 'Walk-in Customer';
       existingSale.customerPhone = customerPhone?.trim() || '';
+      existingSale.customerAddress =
+        customerAddress !== undefined ? String(customerAddress || '').trim() : existingSale.customerAddress || '';
       existingSale.paymentMode = paymentMode || existingSale.paymentMode || 'Cash';
+      existingSale.cashBox = cashBox ? (cashBox === 'manager' ? 'manager' : 'owner') : existingSale.cashBox || 'owner';
       existingSale.paymentStatus = status;
       existingSale.payLater = isPayLater;
       existingSale.cashGiven = cashGivenVal;
@@ -917,23 +1002,30 @@ router.put('/:id', authMiddleware, async (req, res) => {
       }
     }
 
-    subtotal = Number(subtotal.toFixed(2));
-    totalCost = Number(totalCost.toFixed(2));
-    const discountAmt = Math.min(subtotal, Math.max(0, Number(discount || 0)));
-    const roundOffNum = Number(Number(roundOff || 0).toFixed(2));
-    const totalAmount = Number(Math.max(0, subtotal - discountAmt + roundOffNum).toFixed(2));
+    const normalizedExtra = normalizeExtraCharges(extraCharges);
+    const {
+      subtotal: finalSubtotal,
+      discountAmt,
+      roundOffNum,
+      totalAmount,
+      totalProfit,
+      totalTaxableAmount: finalTaxableAmount,
+      totalGstAmount: finalGstAmount,
+    } = computeSaleSummary({
+      subtotal,
+      extraChargesTotal: normalizedExtra.total,
+      discount,
+      roundOff,
+      totalTaxableAmount,
+      totalGstAmount,
+      totalCost,
+    });
     const existingCreditUsed = Number(existingSale.appliedStoreCredit || 0);
 
     if (existingCreditUsed > totalAmount) {
       return res.status(400).json({
         message: `Bill total (₹${totalAmount}) cannot be less than redeemed store credit (₹${existingCreditUsed}).`,
       });
-    }
-
-    if (totalAmount !== subtotal && subtotal > 0 && totalGstAmount > 0) {
-      const ratio = totalAmount / subtotal;
-      totalTaxableAmount = Number((totalTaxableAmount * ratio).toFixed(2));
-      totalGstAmount = Number((totalGstAmount * ratio).toFixed(2));
     }
 
     // Apply net inventory stock delta (allowing negative stock) & optional permanent selling price updates
@@ -946,7 +1038,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
       let dirty = false;
 
       if (!product.isIndigenous && newQty !== oldQty) {
-        product.totalStock = Number((Number(product.totalStock || 0) + oldQty - newQty).toFixed(2));
+        product.totalStock = Number((Number(product.totalStock || 0) + oldQty - newQty).toFixed(4));
         dirty = true;
       }
       const priceUpdateItem = items.find(
@@ -973,16 +1065,20 @@ router.put('/:id', authMiddleware, async (req, res) => {
 
     existingSale.customerName = customerName?.trim() || 'Walk-in Customer';
     existingSale.customerPhone = customerPhone?.trim() || '';
+    existingSale.customerAddress =
+      customerAddress !== undefined ? String(customerAddress || '').trim() : existingSale.customerAddress || '';
     existingSale.items = nextItems;
-    existingSale.subtotal = subtotal;
-    existingSale.discount = Number(discountAmt.toFixed(2));
+    existingSale.subtotal = finalSubtotal;
+    existingSale.extraCharges = normalizedExtra;
+    existingSale.discount = discountAmt;
     existingSale.roundOff = roundOffNum;
     existingSale.totalAmount = totalAmount;
-    existingSale.totalTaxableAmount = Number(totalTaxableAmount.toFixed(2));
-    existingSale.totalGstAmount = Number(totalGstAmount.toFixed(2));
-    existingSale.totalCost = totalCost;
-    existingSale.totalProfit = Number((totalAmount - totalCost).toFixed(2));
+    existingSale.totalTaxableAmount = finalTaxableAmount;
+    existingSale.totalGstAmount = finalGstAmount;
+    existingSale.totalCost = Number(totalCost.toFixed(2));
+    existingSale.totalProfit = totalProfit;
     existingSale.paymentMode = paymentMode || 'Cash';
+    existingSale.cashBox = cashBox === 'manager' ? 'manager' : 'owner';
     existingSale.paymentStatus = status;
     existingSale.payLater = isPayLater;
     existingSale.cashGiven = cashGivenVal;

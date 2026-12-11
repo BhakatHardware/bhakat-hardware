@@ -72,6 +72,7 @@ export const fmtRs = (n) => {
 };
 
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const fmtQty = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 4 });
 
 const fmtDate = (d) => {
   const dt = d ? new Date(d) : new Date();
@@ -109,7 +110,7 @@ class EscPosBuilder {
   constructor(charsPerLine = 48, autoCut = true) {
     this.charsPerLine = charsPerLine;
     this.autoCut = autoCut;
-    this.bytes = [ESC, 0x40, ESC, 0x33, 34]; // ESC @ Init + comfortable 34-dot line spacing
+    this.bytes = [ESC, 0x40, ESC, 0x33, 48]; // ESC @ Init + generous 48-dot line spacing (24-dot Font A + 24-dot gap)
   }
 
   raw(arr) {
@@ -128,7 +129,12 @@ class EscPosBuilder {
 
   size(scale = 'normal') {
     const map = { normal: 0x00, tall: 0x01, wide: 0x10, large: 0x11 };
-    return this.raw([GS, 0x21, map[scale] ?? 0x00]);
+    // Tall/Large chars are 48 dots high; scale ESC 3 spacing so consecutive lines never touch or overlap
+    const spacingMap = { normal: 48, tall: 72, wide: 48, large: 76 };
+    return this.raw([
+      GS, 0x21, map[scale] ?? 0x00,
+      ESC, 0x33, spacingMap[scale] ?? 48,
+    ]);
   }
 
   text(str) {
@@ -191,12 +197,12 @@ class EscPosBuilder {
       return this.row(`  ${qty} x ${rate}`, amt);
     }
 
-    // 75mm (42 chars): 17 + 1 + 6 + 1 + 7 + 1 + 9 = 42
-    // 79mm (44 chars): 19 + 1 + 6 + 1 + 7 + 1 + 9 = 44
-    // 80mm (46 chars): 20 + 1 + 6 + 1 + 8 + 1 + 9 = 46
-    const nameW = this.charsPerLine >= 46 ? 20 : this.charsPerLine >= 44 ? 19 : 17;
+    // 75mm (42 chars): 16 + 1 + 7 + 1 + 7 + 1 + 9 = 42
+    // 79mm (44 chars): 17 + 1 + 8 + 1 + 7 + 1 + 9 = 44
+    // 80mm (46 chars): 18 + 1 + 8 + 1 + 8 + 1 + 9 = 46
+    const nameW = this.charsPerLine >= 46 ? 18 : this.charsPerLine >= 44 ? 17 : 16;
+    const qtyW = this.charsPerLine >= 44 ? 8 : 7;
     const rateW = this.charsPerLine >= 46 ? 8 : 7;
-    const qtyW = 6;
     const amtW = 9;
 
     const cleanName = toAscii(name).trim();
@@ -323,6 +329,7 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   }
   b.bold(true).line(`Customer: ${toAscii(sale.customerName || 'Walk-in Customer')}`).bold(false);
   if (sale.customerPhone) b.line(`Mobile  : ${toAscii(sale.customerPhone)}`);
+  if (sale.customerAddress) b.wrapText(`Address : ${toAscii(sale.customerAddress)}`);
   b.line();
 
   b.bold(true).tableRow('Item Description', 'Qty', 'Rate', 'Amount').bold(false);
@@ -356,14 +363,18 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
       totalTaxable += total;
     }
 
-    const qtyLabel = item.unit ? `${fmtNum(qty)} ${item.unit}` : fmtNum(qty);
+    const qtyLabel = item.unit ? `${fmtQty(qty)} ${item.unit}` : fmtQty(qty);
     b.tableRow(`${idx + 1}. ${item.productName}`, qtyLabel, fmtNum(rate), fmtNum(total));
 
     if (item.dimensionNote) {
       b.subLine(`Size/Spec: ${item.dimensionNote}`);
     }
     if (gstRate > 0) {
-      b.subLine(`Incl. ${gstRate}% GST (Taxable ${fmtNum(itemTaxable)} + Tax ${fmtNum(itemGst)})`);
+      if (b.charsPerLine < 40) {
+        b.row(`   GST ${gstRate}%:${fmtNum(itemTaxable)}`, `Tax:${fmtNum(itemGst)}`);
+      } else {
+        b.row(`   GST ${gstRate}% Base:${fmtNum(itemTaxable)}`, `Tax:${fmtNum(itemGst)}`);
+      }
     }
     if (item.isReplacement) {
       b.subLine('Replacement Item (Issued in Exchange)');
@@ -372,14 +383,19 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
       const retQty = Number(item.returnedQuantity);
       const retVal = Number((retQty * rate).toFixed(2));
       b.subLine(
-        `Returned Qty: ${fmtNum(retQty)} ${item.unit || ''}`.trim() + ` (Val: ${fmtRs(retVal)})`
+        `Returned Qty: ${fmtQty(retQty)} ${item.unit || ''}`.trim() + ` (Val: ${fmtRs(retVal)})`
       );
     }
   });
 
   const finalGst = Number((sale.totalGstAmount ?? totalGst).toFixed(2));
   const finalTaxable = Number((sale.totalTaxableAmount && finalGst > 0 ? sale.totalTaxableAmount : totalTaxable).toFixed(2));
-  const grossSubtotal = Number(sale.subtotal ?? Number(sale.totalAmount || 0) + Number(sale.discount || 0));
+  const extraCharges = sale.extraCharges || {};
+  const packingAmt = Number(extraCharges.packing?.amount || 0);
+  const deliveryAmt = Number(extraCharges.delivery?.amount || 0);
+  const otherAmt = Number(extraCharges.other?.amount || 0);
+  const extraTotalAmt = Number(extraCharges.total ?? Number((packingAmt + deliveryAmt + otherAmt).toFixed(2)));
+  const grossSubtotal = Number(sale.subtotal ?? Number(sale.totalAmount || 0) + Number(sale.discount || 0) - extraTotalAmt);
   const discountAmt = Number(sale.discount || 0);
   const roundOffAmt = Number(sale.roundOff || 0);
   const billTotal = Number(sale.totalAmount || 0);
@@ -387,10 +403,19 @@ export function buildSaleEscPosBytes(sale, settings = getPrinterSettings()) {
   const netPayable = Number(Math.max(0, billTotal - appliedCredit).toFixed(2));
 
   b.hr('-');
-  b.row(`Total Items: ${(sale.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+  b.row(`Total Items: ${(sale.items || []).length}`, `Total Qty: ${fmtQty(totalQty)}`);
 
-  if (discountAmt > 0 || roundOffAmt !== 0 || appliedCredit > 0 || finalGst > 0) {
-    b.row('Gross Subtotal:', fmtRs(grossSubtotal));
+  if (extraTotalAmt > 0 || discountAmt > 0 || roundOffAmt !== 0 || appliedCredit > 0 || finalGst > 0) {
+    b.row('Items Subtotal:', fmtRs(grossSubtotal));
+  }
+  if (packingAmt > 0) {
+    b.row('Packing Charge:', `+${fmtRs(packingAmt)}`);
+  }
+  if (deliveryAmt > 0) {
+    b.row('Delivery Charge:', `+${fmtRs(deliveryAmt)}`);
+  }
+  if (otherAmt > 0) {
+    b.row(`${toAscii(extraCharges.other?.label || 'Other Charge')}:`, `+${fmtRs(otherAmt)}`);
   }
   if (discountAmt > 0) {
     b.row('Less Discount:', `-${fmtRs(discountAmt)}`);
@@ -656,12 +681,15 @@ export function buildPurchaseEscPosBytes(purchase, settings = getPrinterSettings
     totalQty += qty;
     const rate = Number(item.purchasePrice || 0);
     const total = Number(item.totalCost ?? qty * rate);
-    const qtyLabel = item.unit ? `${fmtNum(qty)} ${item.unit}` : fmtNum(qty);
+    const qtyLabel = item.unit ? `${fmtQty(qty)} ${item.unit}` : fmtQty(qty);
     b.tableRow(`${idx + 1}. ${item.productName}`, qtyLabel, fmtNum(rate), fmtNum(total));
+    if (item.dimensionNote) {
+      b.subLine(`Spec: ${item.dimensionNote}`);
+    }
   });
 
   b.hr('-');
-  b.row(`Total Items: ${(purchase.items || []).length}`, `Total Qty: ${fmtNum(totalQty)}`);
+  b.row(`Total Items: ${(purchase.items || []).length}`, `Total Qty: ${fmtQty(totalQty)}`);
   const shipping = Number(purchase.shippingCost || 0);
   if (shipping > 0) {
     b.row('Items Subtotal:', fmtRs(purchase.subtotal ?? Number(purchase.totalAmount || 0) - shipping));
@@ -695,8 +723,8 @@ export function buildCashflowEscPosBytes(cashflowData, settings = getPrinterSett
   const summary = cashflowData?.summary || {};
   const entries = cashflowData?.entries || [];
   const dateLabel = cashflowData?.dateLabel || fmtDate(new Date());
-  const totalIn = Number(summary.cashIn || 0) + Number(summary.cashDeposit || 0);
-  const totalOut = Number(summary.cashOut || 0) + Number(summary.cashWithdraw || 0);
+  const ownerAdj = Number(summary.ownerAdjustmentNet || 0);
+  const managerAdj = Number(summary.managerAdjustmentNet || 0);
 
   b.align('center').bold(true).line('DAILY CASHFLOW REPORT').bold(false);
   b.line(`Period : ${toAscii(dateLabel)}`);
@@ -704,20 +732,37 @@ export function buildCashflowEscPosBytes(cashflowData, settings = getPrinterSett
   b.line();
 
   b.align('left');
-  b.bold(true).line('CASH SUMMARY').bold(false);
-  b.row('Cash In (Sales / Collection):', `+${fmtRs(summary.cashIn || 0)}`);
-  b.row('Owner Cash Deposit:', `+${fmtRs(summary.cashDeposit || 0)}`);
-  b.row('Total Cash Added:', fmtRs(totalIn));
+  b.bold(true).line('OWNER CASHBOX').bold(false);
+  b.row('Owner Cash In:', `+${fmtRs(summary.ownerIn || 0)}`);
+  b.row('Owner Cash Out:', `-${fmtRs(summary.ownerOut || 0)}`);
+  if (ownerAdj !== 0) {
+    b.row('Owner Adjustment:', ownerAdj > 0 ? `+${fmtRs(ownerAdj)}` : `-${fmtRs(Math.abs(ownerAdj))}`);
+  }
+  b.bold(true).row('Owner Period Net:', fmtRs(summary.ownerNet || 0)).bold(false);
+  if (summary.cumulative) {
+    b.bold(true).row('Owner Box Balance:', fmtRs(summary.cumulative.ownerBalance || 0)).bold(false);
+  }
   b.line();
-  b.row('Cash Out (Wages / Expense):', `-${fmtRs(summary.cashOut || 0)}`);
-  b.row('Owner Cash Withdraw:', `-${fmtRs(summary.cashWithdraw || 0)}`);
-  b.row('Total Cash Deducted:', fmtRs(totalOut));
+
+  b.bold(true).line('MANAGER CASHBOX').bold(false);
+  b.row('Manager Cash In:', `+${fmtRs(summary.managerIn || 0)}`);
+  b.row('Manager Cash Out:', `-${fmtRs(summary.managerOut || 0)}`);
+  if (managerAdj !== 0) {
+    b.row('Manager Adjustment:', managerAdj > 0 ? `+${fmtRs(managerAdj)}` : `-${fmtRs(Math.abs(managerAdj))}`);
+  }
+  b.bold(true).row('Manager Period Net:', fmtRs(summary.managerNet || 0)).bold(false);
+  if (summary.cumulative) {
+    b.bold(true).row('Manager Box Balance:', fmtRs(summary.cumulative.managerBalance || 0)).bold(false);
+  }
   b.hr('=');
 
   b.bold(true).size('tall');
-  b.row('NET CASH IN DRAWER:', fmtRs(summary.netBalance || 0));
+  b.row('TOTAL SHOP CASH:', fmtRs(summary.cumulative?.totalBalance ?? summary.netBalance ?? 0));
   b.size('normal').bold(false);
 
+  if (summary.cumulative && Number(summary.cumulative.totalBalance) !== Number(summary.netBalance)) {
+    b.row('Period Net Total:', fmtRs(summary.netBalance || 0));
+  }
   if (Number(summary.nonCashSales) > 0) {
     b.row('UPI / Non-Cash Collections:', fmtRs(summary.nonCashSales));
   }
@@ -726,9 +771,10 @@ export function buildCashflowEscPosBytes(cashflowData, settings = getPrinterSett
     b.section(`CASHFLOW ENTRIES (${entries.length})`);
     entries.slice(0, 35).forEach((e, idx) => {
       const sign = e.direction === 'in' ? '+' : '-';
-      b.row(`${idx + 1}. [${e.type}] ${e.title}`, `${sign}${fmtRs(e.amount)}`);
+      const tag = `${e.cashBox === 'manager' ? 'Manager' : 'Owner'}${e.isAdjustment ? ' Adj' : ''}`;
+      b.row(`${idx + 1}. [${tag}] ${e.title}`, `${sign}${fmtRs(e.amount)}`);
       const details = [];
-      if (e.entryDate || e.createdAt) details.push(fmtDate(e.entryDate || e.createdAt));
+      if (e.entryDate || e.date || e.createdAt) details.push(fmtDate(e.entryDate || e.date || e.createdAt));
       if (e.note) details.push(e.note);
       if (details.length > 0) b.subLine(details.join(' | '));
     });
@@ -896,6 +942,39 @@ export async function printDirectUsb(uint8Bytes, settings = getPrinterSettings()
   return printViaWindowsUsb(uint8Bytes, settings.usbPrinterName || 'auto', bridgeUrl);
 }
 
+export const THERMAL_RECEIPT_RULES = [
+  '.shop-header { text-align: center; padding-bottom: 7px; border-bottom: 1.5px solid #000; margin-bottom: 7px; }',
+  '.shop-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; line-height: 1.25; margin-bottom: 2px; }',
+  '.shop-tagline { font-size: 9.5px; margin-top: 2px; line-height: 1.4; }',
+  '.shop-addr { font-size: 9.5px; margin-top: 2px; line-height: 1.4; }',
+  '.gst-line { margin-top: 3px; font-size: 9.5px; font-weight: 700; line-height: 1.4; }',
+  '.doc-title { text-align: center; font-weight: 800; font-size: 10.5px; letter-spacing: 0.5px; padding: 3px 0 5px; line-height: 1.4; }',
+  '.meta-list { margin-bottom: 8px; font-size: 10px; line-height: 1.55; }',
+  '.center { text-align: center; }',
+  '.bold { font-weight: 700; }',
+  '.small { font-size: 9.5px; }',
+  '.hr-dashed { border-top: 1px dashed #000; margin: 6px 0; }',
+  '.hr-solid { border-top: 1px solid #000; margin: 6px 0; }',
+  '.flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 1.5px 0; line-height: 1.45; }',
+  '.flex-row > span:last-child { white-space: nowrap; flex-shrink: 0; }',
+  '.item-table { width: 100%; border-collapse: collapse; margin: 3px 0; }',
+  '.item-table th { font-size: 9.5px; font-weight: 800; text-transform: uppercase; text-align: left; padding: 4px 0 5px; border-bottom: 1px solid #000; line-height: 1.35; }',
+  '.item-table th.num { text-align: right; }',
+  '.item-table td { padding: 5px 0; vertical-align: top; font-size: 10px; line-height: 1.45; }',
+  '.item-table tr.item-has-sub td { padding-bottom: 1px; }',
+  '.item-table tr.item-sub-row td { padding: 1px 0 5px; font-size: 9px; line-height: 1.4; color: #222; }',
+  '.item-table .num { text-align: right; white-space: nowrap; }',
+  '.item-name { font-weight: 600; word-break: break-word; padding-right: 6px; }',
+  '.item-sub { font-size: 9px; font-weight: 400; margin-top: 2px; line-height: 1.4; color: #222; }',
+  '.section-block { padding-top: 7px; margin-top: 5px; font-size: 9.5px; line-height: 1.45; }',
+  '.section-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 3px; line-height: 1.4; }',
+  '.total-block { border-bottom: 1.5px solid #000; padding: 6px 0 7px; margin: 6px 0; }',
+  '.total-block-top { border-top: 1.5px solid #000; padding-top: 6px; }',
+  '.grand-total { font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 3px 0; line-height: 1.4; }',
+  '.notice-line { margin-top: 4px; font-size: 9.5px; line-height: 1.45; }',
+  '.sign-footer { text-align: center; border-top: 1px dashed #000; margin-top: 9px; padding-top: 6px; font-size: 9.5px; line-height: 1.45; }',
+];
+
 /**
  * Exact-width Thermal Browser Print (75mm / 80mm / 58mm @page receipt styling — works on Vercel cloud without localhost)
  */
@@ -932,36 +1011,11 @@ export function printThermalReceiptIframe(receiptElement, settings = getPrinterS
     font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
     font-variant-numeric: tabular-nums;
     font-size: ${settings.paperWidth === '58mm' ? '10px' : '11px'};
-    line-height: 1.38;
+    line-height: 1.5;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  .shop-header { text-align: center; padding-bottom: 6px; border-bottom: 1.5px solid #000; margin-bottom: 6px; }
-  .shop-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; line-height: 1.15; }
-  .shop-tagline { font-size: 9.5px; margin-top: 2px; }
-  .shop-addr { font-size: 9.5px; margin-top: 1px; }
-  .gst-line { margin-top: 2px; font-size: 9.5px; font-weight: 700; }
-  .doc-title { text-align: center; font-weight: 800; font-size: 10.5px; letter-spacing: 0.5px; padding: 2px 0 4px; }
-  .meta-list { margin-bottom: 7px; font-size: 10px; line-height: 1.4; }
-  .center { text-align: center; }
-  .bold { font-weight: 700; }
-  .small { font-size: 9.5px; }
-  .hr-dashed { border-top: 1px dashed #000; margin: 5px 0; }
-  .hr-solid { border-top: 1px solid #000; margin: 5px 0; }
-  .flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
-  .item-table { width: 100%; border-collapse: collapse; margin: 2px 0; }
-  .item-table th { font-size: 9.5px; font-weight: 800; text-transform: uppercase; text-align: left; padding: 3px 0; border-bottom: 1px solid #000; }
-  .item-table td { padding: 3px 0; vertical-align: top; font-size: 10px; }
-  .item-table .num { text-align: right; white-space: nowrap; }
-  .item-name { font-weight: 600; word-break: break-word; padding-right: 4px; }
-  .item-sub { font-size: 9px; font-weight: 400; margin-top: 1px; color: #222; }
-  .section-block { padding-top: 6px; margin-top: 4px; font-size: 9.5px; }
-  .section-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
-  .total-block { border-bottom: 1.5px solid #000; padding: 5px 0 6px; margin: 5px 0; }
-  .total-block-top { border-top: 1.5px solid #000; padding-top: 5px; }
-  .grand-total { font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
-  .notice-line { margin-top: 3px; font-size: 9.5px; line-height: 1.35; }
-  .sign-footer { text-align: center; border-top: 1px dashed #000; margin-top: 8px; padding-top: 5px; font-size: 9.5px; }
+  ${THERMAL_RECEIPT_RULES.join('\n  ')}
 </style>
 </head>
 <body>${receiptElement.innerHTML}</body>

@@ -3,8 +3,13 @@ import mongoose from 'mongoose';
 const cashflowSchema = new mongoose.Schema({
   type: {
     type: String,
-    enum: ['Cash In', 'Cash Out', 'Cash Withdraw', 'Cash Deposit'],
+    enum: ['Cash In', 'Cash Out', 'Cash Withdraw', 'Cash Deposit', 'Cash Adjustment'],
     required: true,
+  },
+  cashBox: {
+    type: String,
+    enum: ['owner', 'manager'],
+    default: 'owner',
   },
   direction: {
     type: String,
@@ -15,6 +20,14 @@ const cashflowSchema = new mongoose.Schema({
     type: Number,
     required: true,
     min: 0.01,
+  },
+  previousBalance: {
+    type: Number,
+    default: null,
+  },
+  countedBalance: {
+    type: Number,
+    default: null,
   },
   title: {
     type: String,

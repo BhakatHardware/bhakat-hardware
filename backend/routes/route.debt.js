@@ -30,7 +30,7 @@ router.get('/overview', async (req, res) => {
           { payLater: true },
         ],
       })
-        .select('invoiceNumber customerName customerPhone totalAmount amountPaid amountDue storeCreditBalance amountPayableToCustomer customerBalanceNote paymentMode paymentStatus payLater saleDate createdAt')
+        .select('invoiceNumber customerName customerPhone customerAddress totalAmount amountPaid amountDue storeCreditBalance amountPayableToCustomer customerBalanceNote paymentMode paymentStatus payLater saleDate createdAt')
         .sort({ saleDate: -1 })
         .lean(),
     ]);
@@ -55,13 +55,18 @@ router.post('/', async (req, res) => {
 // Update debt (e.g. log payment)
 router.put('/:id', async (req, res) => {
   try {
-    const { amountPaid, note, ...updates } = req.body;
+    const { amountPaid, paymentMode = 'Cash', cashBox = 'owner', note, ...updates } = req.body;
     const debt = await Debt.findById(req.params.id);
     if (!debt) return res.status(404).json({ message: 'Debt not found' });
 
     if (amountPaid) {
       debt.amountDue -= amountPaid;
-      debt.history.push({ amountPaid, note });
+      debt.history.push({
+        amountPaid,
+        paymentMode: paymentMode || 'Cash',
+        cashBox: cashBox === 'manager' ? 'manager' : 'owner',
+        note,
+      });
       if (debt.amountDue <= 0) {
         debt.amountDue = 0;
         debt.status = 'Paid';

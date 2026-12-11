@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
@@ -13,6 +13,7 @@ import {
   buildPurchaseEscPosBytes,
   buildCashflowEscPosBytes,
   buildTestEscPosBytes,
+  THERMAL_RECEIPT_RULES,
   fetchUsbPrinters,
   printDirectUsb,
   printThermalReceiptIframe,
@@ -20,6 +21,7 @@ import {
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const fmtQty = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 4 });
 const fmtDate = (d) =>
   (d ? new Date(d) : new Date()).toLocaleString('en-IN', {
     day: '2-digit',
@@ -328,8 +330,8 @@ export function ThermalPrintModal({
     if (type === 'cashflow') {
       const summary = data.summary || {};
       const entries = data.entries || [];
-      const totalIn = Number(summary.cashIn || 0) + Number(summary.cashDeposit || 0);
-      const totalOut = Number(summary.cashOut || 0) + Number(summary.cashWithdraw || 0);
+      const ownerAdj = Number(summary.ownerAdjustmentNet || 0);
+      const managerAdj = Number(summary.managerAdjustmentNet || 0);
 
       return (
         <>
@@ -339,20 +341,39 @@ export function ThermalPrintModal({
             <div className="flex-row"><span>Printed:</span><span>{fmtDate(new Date())}</span></div>
           </div>
 
-          <div className="section-title">Cash Summary</div>
-          <div className="flex-row small"><span>Cash In (Sales / Collection):</span><span>+{fmt(summary.cashIn || 0)}</span></div>
-          <div className="flex-row small"><span>Owner Cash Deposit:</span><span>+{fmt(summary.cashDeposit || 0)}</span></div>
-          <div className="flex-row small bold"><span>Total Cash Added:</span><span>{fmt(totalIn)}</span></div>
+          <div className="section-title">Owner Cashbox</div>
+          <div className="flex-row small"><span>Owner Cash In:</span><span>+{fmt(summary.ownerIn || 0)}</span></div>
+          <div className="flex-row small"><span>Owner Cash Out:</span><span>-{fmt(summary.ownerOut || 0)}</span></div>
+          {ownerAdj !== 0 && (
+            <div className="flex-row small"><span>Owner Adjustment:</span><span>{ownerAdj > 0 ? `+${fmt(ownerAdj)}` : `-${fmt(Math.abs(ownerAdj))}`}</span></div>
+          )}
+          <div className="flex-row small bold"><span>Owner Period Net:</span><span>{fmt(summary.ownerNet || 0)}</span></div>
+          {summary.cumulative && (
+            <div className="flex-row small bold"><span>Owner Box Balance:</span><span>{fmt(summary.cumulative.ownerBalance || 0)}</span></div>
+          )}
 
-          <div className="flex-row small" style={{ marginTop: 6 }}><span>Cash Out (Wages / Expense):</span><span>-{fmt(summary.cashOut || 0)}</span></div>
-          <div className="flex-row small"><span>Owner Cash Withdraw:</span><span>-{fmt(summary.cashWithdraw || 0)}</span></div>
-          <div className="flex-row small bold"><span>Total Cash Deducted:</span><span>{fmt(totalOut)}</span></div>
+          <div className="section-title" style={{ marginTop: 6 }}>Manager Cashbox</div>
+          <div className="flex-row small"><span>Manager Cash In:</span><span>+{fmt(summary.managerIn || 0)}</span></div>
+          <div className="flex-row small"><span>Manager Cash Out:</span><span>-{fmt(summary.managerOut || 0)}</span></div>
+          {managerAdj !== 0 && (
+            <div className="flex-row small"><span>Manager Adjustment:</span><span>{managerAdj > 0 ? `+${fmt(managerAdj)}` : `-${fmt(Math.abs(managerAdj))}`}</span></div>
+          )}
+          <div className="flex-row small bold"><span>Manager Period Net:</span><span>{fmt(summary.managerNet || 0)}</span></div>
+          {summary.cumulative && (
+            <div className="flex-row small bold"><span>Manager Box Balance:</span><span>{fmt(summary.cumulative.managerBalance || 0)}</span></div>
+          )}
 
           <div className="total-block-top" style={{ marginTop: 6 }}>
             <div className="grand-total">
-              <span>NET CASH IN DRAWER:</span>
-              <span>{fmt(summary.netBalance || 0)}</span>
+              <span>TOTAL SHOP CASH:</span>
+              <span>{fmt(summary.cumulative?.totalBalance ?? summary.netBalance ?? 0)}</span>
             </div>
+            {summary.cumulative && Number(summary.cumulative.totalBalance) !== Number(summary.netBalance) && (
+              <div className="flex-row small" style={{ marginTop: 2 }}>
+                <span>Period Net Total:</span>
+                <span className="bold">{fmt(summary.netBalance || 0)}</span>
+              </div>
+            )}
             {Number(summary.nonCashSales) > 0 && (
               <div className="flex-row small" style={{ marginTop: 2 }}>
                 <span>UPI / Non-Cash Collections:</span>
@@ -367,12 +388,14 @@ export function ThermalPrintModal({
               {entries.slice(0, 35).map((e, idx) => (
                 <div key={e._id || idx} style={{ marginBottom: 3 }}>
                   <div className="flex-row small">
-                    <span style={{ paddingRight: 6 }}>{idx + 1}. [{e.type}] {e.title}</span>
+                    <span style={{ paddingRight: 6 }}>
+                      {idx + 1}. [{e.cashBox === 'manager' ? 'Manager' : 'Owner'}{e.isAdjustment ? ' Adj' : ''}] {e.title}
+                    </span>
                     <span className="bold" style={{ whiteSpace: 'nowrap' }}>{e.direction === 'in' ? '+' : '-'}{fmt(e.amount)}</span>
                   </div>
-                  {(e.entryDate || e.createdAt || e.note) && (
+                  {(e.entryDate || e.date || e.createdAt || e.note) && (
                     <div className="item-sub" style={{ paddingLeft: 10 }}>
-                      {[e.entryDate || e.createdAt ? fmtDate(e.entryDate || e.createdAt) : '', e.note || '']
+                      {[e.entryDate || e.date || e.createdAt ? fmtDate(e.entryDate || e.date || e.createdAt) : '', e.note || '']
                         .filter(Boolean)
                         .join(' | ')}
                     </div>
@@ -414,12 +437,21 @@ export function ThermalPrintModal({
             </thead>
             <tbody>
               {(data.items || []).map((item, idx) => (
-                <tr key={idx}>
-                  <td className="item-name">{idx + 1}. {item.productName}</td>
-                  <td className="num">{fmtNum(item.quantity)}{item.unit ? ` ${item.unit}` : ''}</td>
-                  <td className="num">{fmtNum(item.purchasePrice)}</td>
-                  <td className="num bold">{fmtNum(item.totalCost ?? Number(item.quantity || 0) * Number(item.purchasePrice || 0))}</td>
-                </tr>
+                <Fragment key={idx}>
+                  <tr className={item.dimensionNote ? 'item-has-sub' : undefined}>
+                    <td className="item-name">{idx + 1}. {item.productName}</td>
+                    <td className="num">{fmtQty(item.quantity)}{item.unit ? ` ${item.unit}` : ''}</td>
+                    <td className="num">{fmtNum(item.purchasePrice)}</td>
+                    <td className="num bold">{fmtNum(item.totalCost ?? Number(item.quantity || 0) * Number(item.purchasePrice || 0))}</td>
+                  </tr>
+                  {item.dimensionNote && (
+                    <tr className="item-sub-row">
+                      <td colSpan={4} style={{ paddingLeft: 10 }}>
+                        Spec: {item.dimensionNote}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -427,7 +459,7 @@ export function ThermalPrintModal({
           <div className="hr-dashed" />
           <div className="flex-row small">
             <span>Total Items: <b>{(data.items || []).length}</b></span>
-            <span>Total Qty: <b>{fmtNum(totalQty)}</b></span>
+            <span>Total Qty: <b>{fmtQty(totalQty)}</b></span>
           </div>
 
           {shipping > 0 && (
@@ -493,7 +525,12 @@ export function ThermalPrintModal({
     const cgst = Number((finalGst / 2).toFixed(2));
     const sgst = Number((finalGst - cgst).toFixed(2));
 
-    const grossSubtotal = Number(data.subtotal ?? Number(data.totalAmount || 0) + Number(data.discount || 0));
+    const grossSubtotal = Number(data.subtotal ?? Number(data.totalAmount || 0) + Number(data.discount || 0) - Number(data.extraCharges?.total || 0));
+    const extraCharges = data.extraCharges || {};
+    const packingAmt = Number(extraCharges.packing?.amount || 0);
+    const deliveryAmt = Number(extraCharges.delivery?.amount || 0);
+    const otherAmt = Number(extraCharges.other?.amount || 0);
+    const extraTotalAmt = Number(extraCharges.total ?? Number((packingAmt + deliveryAmt + otherAmt).toFixed(2)));
     const discountAmt = Number(data.discount || 0);
     const roundOffAmt = Number(data.roundOff || 0);
     const billTotal = Number(data.totalAmount || 0);
@@ -526,6 +563,7 @@ export function ThermalPrintModal({
           </div>
           <div><b>Customer:</b> {data.customerName || 'Walk-in Customer'}</div>
           {data.customerPhone && <div><b>Mobile:</b> {data.customerPhone}</div>}
+          {data.customerAddress && <div><b>Address:</b> {data.customerAddress}</div>}
         </div>
 
         <table className="item-table">
@@ -556,31 +594,45 @@ export function ThermalPrintModal({
                     : Number((rev - itemTaxable).toFixed(2))
                   : 0;
 
+              const hasSubRow = Boolean(
+                item.dimensionNote ||
+                  gstRate > 0 ||
+                  item.isReplacement ||
+                  Number(item.returnedQuantity) > 0
+              );
+
               return (
-                <tr key={idx}>
-                  <td className="item-name">
-                    {idx + 1}. {item.productName}
-                    {item.dimensionNote && (
-                      <div className="item-sub">Size/Spec: {item.dimensionNote}</div>
-                    )}
-                    {gstRate > 0 && (
-                      <div className="item-sub">
-                        Incl. {gstRate}% GST (Taxable {fmtNum(itemTaxable)} + Tax {fmtNum(itemGst)})
-                      </div>
-                    )}
-                    {item.isReplacement && (
-                      <div className="item-sub bold">Replacement Item (Issued in Exchange)</div>
-                    )}
-                    {Number(item.returnedQuantity) > 0 && (
-                      <div className="item-sub bold">
-                        Returned Qty: {fmtNum(item.returnedQuantity)} {item.unit || ''} (Val: {fmt(Number(item.returnedQuantity) * rate)})
-                      </div>
-                    )}
-                  </td>
-                  <td className="num">{fmtNum(qty)}{item.unit ? ` ${item.unit}` : ''}</td>
-                  <td className="num">{fmtNum(rate)}</td>
-                  <td className="num bold">{fmtNum(rev)}</td>
-                </tr>
+                <Fragment key={idx}>
+                  <tr className={hasSubRow ? 'item-has-sub' : undefined}>
+                    <td className="item-name">{idx + 1}. {item.productName}</td>
+                    <td className="num">{fmtQty(qty)}{item.unit ? ` ${item.unit}` : ''}</td>
+                    <td className="num">{fmtNum(rate)}</td>
+                    <td className="num bold">{fmtNum(rev)}</td>
+                  </tr>
+                  {hasSubRow && (
+                    <tr className="item-sub-row">
+                      <td colSpan={4} style={{ paddingLeft: 10 }}>
+                        {item.dimensionNote && (
+                          <div>Size/Spec: {item.dimensionNote}</div>
+                        )}
+                        {gstRate > 0 && (
+                          <div className="flex-row" style={{ padding: 0 }}>
+                            <span>GST {gstRate}% (Incl.) · Base: {fmt(itemTaxable)}</span>
+                            <span>Tax: {fmt(itemGst)}</span>
+                          </div>
+                        )}
+                        {item.isReplacement && (
+                          <div className="bold">Replacement Item (Issued in Exchange)</div>
+                        )}
+                        {Number(item.returnedQuantity) > 0 && (
+                          <div className="bold">
+                            Returned Qty: {fmtQty(item.returnedQuantity)} {item.unit || ''} (Val: {fmt(Number(item.returnedQuantity) * rate)})
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -589,13 +641,31 @@ export function ThermalPrintModal({
         <div className="hr-dashed" />
         <div className="flex-row small">
           <span>Total Items: <b>{(data.items || []).length}</b></span>
-          <span>Total Qty: <b>{fmtNum(totalQty)}</b></span>
+          <span>Total Qty: <b>{fmtQty(totalQty)}</b></span>
         </div>
 
-        {(discountAmt > 0 || roundOffAmt !== 0 || appliedCredit > 0 || finalGst > 0) && (
+        {(extraTotalAmt > 0 || discountAmt > 0 || roundOffAmt !== 0 || appliedCredit > 0 || finalGst > 0) && (
           <div className="flex-row small" style={{ marginTop: 2 }}>
-            <span>Gross Subtotal:</span>
+            <span>Items Subtotal:</span>
             <span>{fmt(grossSubtotal)}</span>
+          </div>
+        )}
+        {packingAmt > 0 && (
+          <div className="flex-row small">
+            <span>Packing Charge:</span>
+            <span>+{fmt(packingAmt)}</span>
+          </div>
+        )}
+        {deliveryAmt > 0 && (
+          <div className="flex-row small">
+            <span>Delivery Charge:</span>
+            <span>+{fmt(deliveryAmt)}</span>
+          </div>
+        )}
+        {otherAmt > 0 && (
+          <div className="flex-row small">
+            <span>{extraCharges.other?.label || 'Other Charge'}:</span>
+            <span>+{fmt(otherAmt)}</span>
           </div>
         )}
         {discountAmt > 0 && (
@@ -917,7 +987,7 @@ export function ThermalPrintModal({
                     fontFamily: "'Segoe UI', Arial, Helvetica, sans-serif",
                     fontVariantNumeric: 'tabular-nums',
                     fontSize: settings.paperWidth === '58mm' ? '10px' : '11px',
-                    lineHeight: 1.38,
+                    lineHeight: 1.5,
                   }}
                 >
                   <div ref={receiptRef} className="receipt-body-preview">
@@ -1264,35 +1334,8 @@ export function ThermalPrintModal({
             </div>
           </motion.div>
 
-          {/* Scoped preview helper CSS */}
-          <style>{`
-            .receipt-body-preview .shop-header { text-align: center; padding-bottom: 6px; border-bottom: 1.5px solid #000; margin-bottom: 6px; }
-            .receipt-body-preview .shop-title { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; line-height: 1.15; }
-            .receipt-body-preview .shop-tagline { font-size: 9.5px; margin-top: 2px; color: #333; }
-            .receipt-body-preview .shop-addr { font-size: 9.5px; margin-top: 1px; }
-            .receipt-body-preview .gst-line { margin-top: 2px; font-size: 9.5px; font-weight: 700; }
-            .receipt-body-preview .doc-title { text-align: center; font-weight: 800; font-size: 10.5px; letter-spacing: 0.5px; padding: 2px 0 4px; }
-            .receipt-body-preview .meta-list { margin-bottom: 7px; font-size: 10px; line-height: 1.4; }
-            .receipt-body-preview .center { text-align: center; }
-            .receipt-body-preview .bold { font-weight: 700; }
-            .receipt-body-preview .small { font-size: 9.5px; }
-            .receipt-body-preview .hr-dashed { border-top: 1px dashed #000; margin: 5px 0; }
-            .receipt-body-preview .hr-solid { border-top: 1px solid #000; margin: 5px 0; }
-            .receipt-body-preview .flex-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
-            .receipt-body-preview .item-table { width: 100%; border-collapse: collapse; margin: 2px 0; }
-            .receipt-body-preview .item-table th { font-size: 9.5px; font-weight: 800; text-transform: uppercase; text-align: left; padding: 3px 0; border-bottom: 1px solid #000; }
-            .receipt-body-preview .item-table td { padding: 3px 0; vertical-align: top; font-size: 10px; }
-            .receipt-body-preview .item-table .num { text-align: right; white-space: nowrap; }
-            .receipt-body-preview .item-name { font-weight: 600; word-break: break-word; padding-right: 4px; }
-            .receipt-body-preview .item-sub { font-size: 9px; font-weight: 400; margin-top: 1px; color: #333; }
-            .receipt-body-preview .section-block { padding-top: 6px; margin-top: 4px; font-size: 9.5px; }
-            .receipt-body-preview .section-title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
-            .receipt-body-preview .total-block { border-bottom: 1.5px solid #000; padding: 5px 0 6px; margin: 5px 0; }
-            .receipt-body-preview .total-block-top { border-top: 1.5px solid #000; padding-top: 5px; }
-            .receipt-body-preview .grand-total { font-size: 13px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
-            .receipt-body-preview .notice-line { margin-top: 3px; font-size: 9.5px; line-height: 1.35; }
-            .receipt-body-preview .sign-footer { text-align: center; border-top: 1px dashed #000; margin-top: 8px; padding-top: 5px; font-size: 9.5px; }
-          `}</style>
+          {/* Scoped preview helper CSS synced from thermalPrinter.js */}
+          <style>{THERMAL_RECEIPT_RULES.map((rule) => `.receipt-body-preview ${rule}`).join('\n')}</style>
         </div>
       )}
     </AnimatePresence>

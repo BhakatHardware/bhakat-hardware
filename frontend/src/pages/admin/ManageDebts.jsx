@@ -5,9 +5,10 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   Plus, Check, NotebookTabs, X, Printer, Search,
-  ArrowDownLeft, ArrowUpRight, Coins, Receipt, User, Phone
+  ArrowDownLeft, ArrowUpRight, Coins, Receipt, User, Phone, MapPin
 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
+import CashBoxSelector from '../../components/common/CashBoxSelector';
 import DateRangeFilter, { isDateInRange } from '../../components/common/DateRangeFilter';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -29,7 +30,7 @@ export default function ManageDebts() {
   const [printModal, setPrintModal] = useState({ open: false, type: 'ledger', data: null });
 
   const [form, setForm] = useState({ customerName: '', contactNumber: '', amountDue: '', description: '' });
-  const [paymentForm, setPaymentForm] = useState({ amountPaid: '', paymentMode: 'Cash', note: '' });
+  const [paymentForm, setPaymentForm] = useState({ amountPaid: '', paymentMode: 'Cash', cashBox: 'owner', note: '' });
 
   const fetchLedger = async () => {
     setLoading(true);
@@ -68,7 +69,7 @@ export default function ManageDebts() {
         : kind === 'sale_due'
         ? row.debitRemaining
         : row.shopPayable;
-    setPaymentForm({ amountPaid: String(defaultAmt || ''), paymentMode: 'Cash', note: '' });
+    setPaymentForm({ amountPaid: String(defaultAmt || ''), paymentMode: 'Cash', cashBox: 'owner', note: '' });
     setPaymentModal({ kind, row });
   };
 
@@ -79,6 +80,8 @@ export default function ManageDebts() {
       if (paymentModal.kind === 'debt') {
         const res = await axios.put(`/api/debts/${paymentModal.row._id}`, {
           amountPaid: Number(paymentForm.amountPaid),
+          paymentMode: paymentForm.paymentMode,
+          cashBox: paymentForm.paymentMode === 'Cash' ? (paymentForm.cashBox || 'owner') : 'owner',
           note: paymentForm.note,
         });
         toast.success('Payment recorded!');
@@ -93,6 +96,7 @@ export default function ManageDebts() {
           action,
           amount: Number(paymentForm.amountPaid),
           paymentMode: paymentForm.paymentMode,
+          cashBox: paymentForm.paymentMode === 'Cash' ? (paymentForm.cashBox || 'owner') : 'owner',
           note: paymentForm.note,
         });
         toast.success(res.data?.message || 'Settled!');
@@ -134,6 +138,7 @@ export default function ManageDebts() {
         date: s.saleDate || s.createdAt,
         customerName: s.customerName || 'Walk-in Customer',
         contactNumber: s.customerPhone || '',
+        customerAddress: s.customerAddress || '',
         reference: s.invoiceNumber,
         details:
           s.customerBalanceNote ||
@@ -170,6 +175,7 @@ export default function ManageDebts() {
     return (
       row.customerName?.toLowerCase().includes(lower) ||
       row.contactNumber?.toLowerCase().includes(lower) ||
+      row.customerAddress?.toLowerCase().includes(lower) ||
       row.reference?.toLowerCase().includes(lower) ||
       row.details?.toLowerCase().includes(lower)
     );
@@ -445,6 +451,11 @@ export default function ManageDebts() {
                     <Phone size={11} /> {row.contactNumber}
                   </div>
                 )}
+                {row.customerAddress && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--color-ash)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <MapPin size={11} /> {row.customerAddress}
+                  </div>
+                )}
                 <div style={{ fontSize: '0.72rem', color: 'var(--color-ash)', marginTop: 2 }}>
                   <span style={{ fontFamily: row.kind === 'sale' ? 'monospace' : 'inherit', fontWeight: 700 }}>{row.reference}</span> · {new Date(row.date).toLocaleDateString('en-IN')}
                 </div>
@@ -541,6 +552,11 @@ export default function ManageDebts() {
                       <div style={{ fontWeight: 700, color: 'var(--color-dark)' }}>{row.customerName}</div>
                       {row.contactNumber && (
                         <div style={{ fontSize: '0.72rem', color: 'var(--color-ash)' }}>{row.contactNumber}</div>
+                      )}
+                      {row.customerAddress && (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--color-ash)', maxWidth: 180, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={row.customerAddress}>
+                          {row.customerAddress}
+                        </div>
                       )}
                     </td>
                     <td>
@@ -690,30 +706,38 @@ export default function ManageDebts() {
                 />
               </div>
 
-              {paymentModal.kind !== 'debt' && (
+              <div style={{ marginBottom: 12 }}>
+                <label className="input-label">Payment Mode</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  {['Cash', 'UPI'].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPaymentForm((f) => ({ ...f, paymentMode: m }))}
+                      style={{
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        fontWeight: 700,
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                        border: paymentForm.paymentMode === m ? '1.5px solid var(--color-dark)' : '1px solid var(--color-border)',
+                        background: paymentForm.paymentMode === m ? 'var(--color-dark)' : 'var(--color-surface)',
+                        color: paymentForm.paymentMode === m ? '#ffffff' : 'var(--color-dark-muted)',
+                      }}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {paymentForm.paymentMode === 'Cash' && (
                 <div style={{ marginBottom: 12 }}>
-                  <label className="input-label">Payment Mode</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    {['Cash', 'UPI'].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setPaymentForm((f) => ({ ...f, paymentMode: m }))}
-                        style={{
-                          padding: '7px 10px',
-                          borderRadius: 8,
-                          fontWeight: 700,
-                          fontSize: '0.8rem',
-                          cursor: 'pointer',
-                          border: paymentForm.paymentMode === m ? '1.5px solid var(--color-dark)' : '1px solid var(--color-border)',
-                          background: paymentForm.paymentMode === m ? 'var(--color-dark)' : 'var(--color-surface)',
-                          color: paymentForm.paymentMode === m ? '#ffffff' : 'var(--color-dark-muted)',
-                        }}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
+                  <CashBoxSelector
+                    value={paymentForm.cashBox || 'owner'}
+                    onChange={(box) => setPaymentForm((f) => ({ ...f, cashBox: box }))}
+                    label={paymentModal.kind === 'sale_payable' ? 'Pay Cash From' : 'Cash Received In'}
+                  />
                 </div>
               )}
 

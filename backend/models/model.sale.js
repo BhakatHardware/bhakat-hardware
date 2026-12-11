@@ -53,6 +53,7 @@ const replacementRecordSchema = new mongoose.Schema({
   replacementValue: { type: Number, default: 0 },
   extraPaid: { type: Number, default: 0 },
   extraPaymentMode: { type: String, default: 'Cash' },
+  extraCashBox: { type: String, enum: ['owner', 'manager'], default: 'owner' },
   creditIssued: { type: Number, default: 0 },
   creditRedeemed: { type: Number, default: 0 },
 });
@@ -61,10 +62,27 @@ const saleSchema = new mongoose.Schema({
   invoiceNumber: { type: String, unique: true },
   customerName: { type: String, default: 'Walk-in Customer' },
   customerPhone: { type: String, default: '' },
+  customerAddress: { type: String, default: '', trim: true },
   items: [saleItemSchema],
 
   // Totals
   subtotal: { type: Number, required: true },
+  extraCharges: {
+    packing: {
+      enabled: { type: Boolean, default: false },
+      amount: { type: Number, default: 0 },
+    },
+    delivery: {
+      enabled: { type: Boolean, default: false },
+      amount: { type: Number, default: 0 },
+    },
+    other: {
+      enabled: { type: Boolean, default: false },
+      label: { type: String, default: 'Other', trim: true },
+      amount: { type: Number, default: 0 },
+    },
+    total: { type: Number, default: 0 },
+  },
   discount: { type: Number, default: 0 },
   roundOff: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true },
@@ -77,6 +95,11 @@ const saleSchema = new mongoose.Schema({
     type: String,
     enum: ['Cash', 'UPI', 'Credit', 'Cheque', 'Other'],
     default: 'Cash'
+  },
+  cashBox: {
+    type: String,
+    enum: ['owner', 'manager'],
+    default: 'owner'
   },
   paymentStatus: {
     type: String,

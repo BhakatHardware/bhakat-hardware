@@ -5,11 +5,13 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   Search, Plus, Trash2, ShoppingCart, Printer, CheckCircle2,
-  AlertCircle, AlertTriangle, Ruler, Calculator, User, Phone, Receipt, CreditCard, Tag,
+  AlertCircle, AlertTriangle, Ruler, Calculator, Blocks, User, Phone, Receipt, CreditCard, Tag,
   Sparkles, X, MapPin, ArrowRight, ArrowLeft, RotateCcw, Calendar, Lock, TrendingUp
 } from 'lucide-react';
 import ThermalPrintModal from '../../components/common/ThermalPrintModal';
-import { PRODUCT_UNITS, GST_SLABS, calcInclusiveGst } from '../../utils/units';
+import BlockCbmConverter from '../../components/common/BlockCbmConverter';
+import CashBoxSelector from '../../components/common/CashBoxSelector';
+import { PRODUCT_UNITS, GST_SLABS, calcInclusiveGst, createInitialBlockState } from '../../utils/units';
 
 const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -43,11 +45,16 @@ export default function RecordSale() {
   const [items, setItems] = useState([]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [saleDate, setSaleDate] = useState(() => toLocalDateTimeInput());
   const [paymentMode, setPaymentMode] = useState('Cash');
+  const [cashBox, setCashBox] = useState('owner');
   const [paymentStatus, setPaymentStatus] = useState('Paid');
   const [discount, setDiscount] = useState('');
   const [roundMode, setRoundMode] = useState(''); // '' | 'down' | 'up'
+  const [extraDeliveryAmt, setExtraDeliveryAmt] = useState('');
+  const [extraOtherLabel, setExtraOtherLabel] = useState('Other');
+  const [extraOtherAmt, setExtraOtherAmt] = useState('');
   const [cashGiven, setCashGiven] = useState('');
   const [changeReturned, setChangeReturned] = useState('');
   const [amountPaid, setAmountPaid] = useState('');
@@ -111,14 +118,15 @@ export default function RecordSale() {
             const maxStock = liveProd
               ? liveProd.isIndigenous
                 ? null
-                : Number((Number(liveProd.totalStock || 0) + prevQty).toFixed(2))
+                : Number((Number(liveProd.totalStock || 0) + prevQty).toFixed(4))
               : null;
 
+            const itemUnit = it.unit || liveProd?.unit || 'pcs';
             return {
               productId: pid,
               productName: it.productName || liveProd?.name || '',
               productSku: it.productSku || liveProd?.sku || (it.isUnlisted ? 'UNLISTED' : ''),
-              unit: it.unit || liveProd?.unit || 'pcs',
+              unit: itemUnit,
               size: liveProd?.size || '',
               sellingPrice: it.sellingPrice ?? 0,
               originalSellingPrice: liveProd ? (liveProd.sellingPrice ?? it.sellingPrice ?? 0) : null,
@@ -132,6 +140,7 @@ export default function RecordSale() {
               isReplacement: Boolean(it.isReplacement),
               returnedQuantity: Number(it.returnedQuantity || 0),
               showCalc: false,
+              showBlockCalc: itemUnit === 'cbm',
               showAmountCalc: Boolean(liveProd?.isIndigenous),
               targetAmount: '',
               dimL: '',
@@ -139,17 +148,28 @@ export default function RecordSale() {
               dimH: '',
               dimPcs: '1',
               dimensionNote: it.dimensionNote || '',
+              ...createInitialBlockState({
+                name: it.productName || liveProd?.name || '',
+                size: it.dimensionNote || liveProd?.size || '',
+                unit: itemUnit,
+                dimensionNote: it.dimensionNote || '',
+              }, it.sellingPrice),
             };
           })
         );
 
         setCustomerName(s.customerName === 'Walk-in Customer' ? '' : (s.customerName || ''));
         setCustomerPhone(s.customerPhone || '');
+        setCustomerAddress(s.customerAddress || '');
         setSaleDate(toLocalDateTimeInput(s.saleDate || s.createdAt));
         setPaymentMode(s.paymentMode || 'Cash');
+        setCashBox(s.cashBox === 'manager' ? 'manager' : 'owner');
         setPaymentStatus(s.paymentStatus || 'Paid');
         setDiscount(Number(s.discount || 0) > 0 ? String(s.discount) : '');
         setRoundMode(Number(s.roundOff || 0) < 0 ? 'down' : Number(s.roundOff || 0) > 0 ? 'up' : '');
+        setExtraDeliveryAmt(Number(s.extraCharges?.delivery?.amount || 0) > 0 ? String(s.extraCharges.delivery.amount) : '');
+        setExtraOtherLabel(s.extraCharges?.other?.label || 'Other');
+        setExtraOtherAmt(Number(s.extraCharges?.other?.amount || 0) > 0 ? String(s.extraCharges.other.amount) : '');
         if (Number(s.cashGiven || 0) > 0 || Number(s.changeReturned || 0) > 0) {
           setCashGiven(String(s.cashGiven || 0));
           setChangeReturned(Number(s.changeReturned || 0) > 0 ? String(s.changeReturned) : '');
@@ -178,6 +198,7 @@ export default function RecordSale() {
             setSelectedCredit(match);
             if (match.customerName) setCustomerName((prev) => prev || match.customerName);
             if (match.customerPhone) setCustomerPhone((prev) => prev || match.customerPhone);
+            if (match.customerAddress) setCustomerAddress((prev) => prev || match.customerAddress);
           }
         }
       }
@@ -202,7 +223,7 @@ export default function RecordSale() {
   }, [editSaleId]);
 
   const getProductMaxStock = (p) =>
-    p.isIndigenous ? null : Number((Number(p.totalStock || 0) + Number(oldQtyMap[String(p._id)] || 0)).toFixed(2));
+    p.isIndigenous ? null : Number((Number(p.totalStock || 0) + Number(oldQtyMap[String(p._id)] || 0)).toFixed(4));
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -274,6 +295,7 @@ export default function RecordSale() {
     }
 
     const itemUnit = product.unit || (product.isIndigenous ? 'kg' : 'pcs');
+    const isBlockProduct = itemUnit === 'cbm' || /\b(block|aac)\b/i.test(product.name || '');
     const autoCalc = itemUnit === 'sqft' || itemUnit === 'cft';
     const parsedSizeWidth = product.size ? parseFloat(String(product.size).replace(/[^0-9.]/g, '')) : NaN;
     const prefillW =
@@ -298,6 +320,7 @@ export default function RecordSale() {
         isIndigenous: Boolean(product.isIndigenous),
         isUnlisted: false,
         showCalc: autoCalc,
+        showBlockCalc: isBlockProduct,
         showAmountCalc: Boolean(product.isIndigenous),
         targetAmount: '',
         dimL: '',
@@ -305,6 +328,7 @@ export default function RecordSale() {
         dimH: '',
         dimPcs: '1',
         dimensionNote: '',
+        ...createInitialBlockState(product, product.sellingPrice),
       },
     ]);
     setFocusRowIdx(nextIdx);
@@ -330,6 +354,7 @@ export default function RecordSale() {
         maxStock: null,
         isUnlisted: true,
         showCalc: false,
+        showBlockCalc: /\b(block|aac)\b/i.test(initialName || ''),
         showAmountCalc: false,
         targetAmount: '',
         dimL: '',
@@ -337,6 +362,7 @@ export default function RecordSale() {
         dimH: '',
         dimPcs: '1',
         dimensionNote: '',
+        ...createInitialBlockState({ name: initialName }),
       },
     ]);
     setFocusRowIdx(nextIdx);
@@ -349,9 +375,38 @@ export default function RecordSale() {
       prev.map((item, i) => {
         if (i !== idx) return item;
         const next = { ...item, [key]: val };
-        if (key === 'sellingPrice' && next.targetAmount) {
-          next.quantity = calcQtyFromAmount(next.targetAmount, val);
+        if (key === 'sellingPrice') {
+          if (String(next.unit || '').toLowerCase() === 'cbm') {
+            next.blockCbmRate = val === '' ? '' : String(val);
+          } else if (next.showBlockCalc && Number(next.blockPcsPerCbm || 0) > 0) {
+            next.blockCbmRate =
+              val === '' ? '' : String(Number((Number(val) * Number(next.blockPcsPerCbm)).toFixed(2)));
+          }
+          if (next.targetAmount) {
+            next.quantity = calcQtyFromAmount(next.targetAmount, val);
+          }
         } else if (key === 'quantity') {
+          next.targetAmount = '';
+          if (String(next.unit || '').toLowerCase() === 'cbm') {
+            next.blockCbm = val === '' ? '' : String(val);
+            next.blockPcs = '';
+            next.blockLastEdited = 'cbm';
+          } else {
+            next.blockPcs = val === '' ? '' : String(val);
+            next.blockCbm = '';
+            next.blockLastEdited = 'pcs';
+          }
+        }
+        return next;
+      })
+    );
+
+  const applyBlockConversion = (idx, patch) =>
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const next = { ...item, ...patch };
+        if (Object.prototype.hasOwnProperty.call(patch, 'quantity')) {
           next.targetAmount = '';
         }
         return next;
@@ -417,12 +472,17 @@ export default function RecordSale() {
     0
   );
   const totalQty = items.reduce((s, item) => s + Number(item.quantity || 0), 0);
+  const deliveryCharge = Math.max(0, Number(extraDeliveryAmt || 0));
+  const otherCharge = Math.max(0, Number(extraOtherAmt || 0));
+  const extraChargesTotal = hasExchange
+    ? Number(editingSale?.extraCharges?.total || 0)
+    : Number((deliveryCharge + otherCharge).toFixed(2));
   const discountAmt = hasExchange
     ? Number(editingSale?.discount || 0)
-    : Math.min(subtotal, Math.max(0, Number(discount || 0)));
+    : Math.min(subtotal + extraChargesTotal, Math.max(0, Number(discount || 0)));
   const rawTotal = hasExchange
     ? Number(editingSale?.totalAmount || 0) - Number(editingSale?.roundOff || 0)
-    : Number(Math.max(0, subtotal - discountAmt).toFixed(2));
+    : Number(Math.max(0, subtotal + extraChargesTotal - discountAmt).toFixed(2));
   const rawNetBeforeCredit = rawTotal;
   const creditAppliedPreviewBase = isEdit
     ? Number(editingSale?.appliedStoreCredit || 0)
@@ -471,7 +531,8 @@ export default function RecordSale() {
     },
     { taxable: 0, gst: 0 }
   );
-  const gstScale = subtotal > 0 ? totalAmount / subtotal : 1;
+  const itemsNetForGst = Math.max(0, totalAmount - extraChargesTotal);
+  const gstScale = subtotal > 0 ? itemsNetForGst / subtotal : 1;
   const gstSummary = {
     taxable: Number((gstSummaryRaw.taxable * gstScale).toFixed(2)),
     gst: Number((gstSummaryRaw.gst * gstScale).toFixed(2)),
@@ -533,6 +594,7 @@ export default function RecordSale() {
       const payload = {
         customerName,
         customerPhone,
+        customerAddress,
         saleDate: saleDate ? new Date(saleDate).toISOString() : undefined,
         items: items.map((i) => ({
           productId: i.productId || undefined,
@@ -548,7 +610,19 @@ export default function RecordSale() {
         })),
         discount: discountAmt,
         roundOff: roundOffNum,
+        extraCharges: hasExchange
+          ? editingSale?.extraCharges
+          : {
+              packing: { enabled: false, amount: 0 },
+              delivery: { enabled: deliveryCharge > 0, amount: deliveryCharge },
+              other: {
+                enabled: otherCharge > 0,
+                label: extraOtherLabel.trim() || 'Other',
+                amount: otherCharge,
+              },
+            },
         paymentMode,
+        cashBox: paymentMode === 'Cash' ? cashBox : 'owner',
         paymentStatus: effectivePaymentStatus,
         payLater: effectivePaymentStatus === 'Pending' || customerPayLaterDue > 0,
         cashGiven: hasCashCounter ? cashGivenNum : undefined,
@@ -602,11 +676,16 @@ export default function RecordSale() {
     setItems([]);
     setCustomerName('');
     setCustomerPhone('');
+    setCustomerAddress('');
     setSaleDate(toLocalDateTimeInput());
     setPaymentMode('Cash');
+    setCashBox('owner');
     setPaymentStatus('Paid');
     setDiscount('');
     setRoundMode('');
+    setExtraDeliveryAmt('');
+    setExtraOtherLabel('Other');
+    setExtraOtherAmt('');
     setCashGiven('');
     setChangeReturned('');
     setAmountPaid('');
@@ -716,13 +795,21 @@ export default function RecordSale() {
           <h2 className="font-display" style={{ fontSize: '1.5rem', fontWeight: 800, margin: '4px 0 6px' }}>
             {completedSale.invoiceNumber}
           </h2>
-          <p style={{ color: 'var(--color-ash)', fontSize: '0.9rem', marginBottom: 16 }}>
+          <p style={{ color: 'var(--color-ash)', fontSize: '0.9rem', marginBottom: completedSale.customerAddress ? 6 : 16 }}>
             Customer: <strong>{completedSale.customerName}</strong> · Net Total:{' '}
             <strong style={{ color: '#4d7c0f', fontSize: '1.05rem' }}>{fmt(completedSale.totalAmount)}</strong>
           </p>
+          {completedSale.customerAddress && (
+            <p style={{ color: 'var(--color-ash)', fontSize: '0.82rem', marginBottom: 14, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <MapPin size={13} /> {completedSale.customerAddress}
+            </p>
+          )}
 
-          {(completedSale.discount > 0 || completedSale.amountDue > 0 || completedSale.amountPayableToCustomer > 0) && (
+          {(completedSale.extraCharges?.total > 0 || completedSale.discount > 0 || completedSale.amountDue > 0 || completedSale.amountPayableToCustomer > 0) && (
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
+              {completedSale.extraCharges?.total > 0 && (
+                <span className="badge badge-blue">Extra Charges: +{fmt(completedSale.extraCharges.total)}</span>
+              )}
               {completedSale.discount > 0 && (
                 <span className="badge badge-gray">Discount: -{fmt(completedSale.discount)}</span>
               )}
@@ -1127,6 +1214,23 @@ export default function RecordSale() {
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => updateItem(idx, 'showBlockCalc', !item.showBlockCalc)}
+                                  className={item.showBlockCalc ? 'btn-primary' : 'btn-outline'}
+                                  style={{
+                                    padding: '5px 10px',
+                                    fontSize: '0.72rem',
+                                    gap: 4,
+                                    borderRadius: 7,
+                                    ...(item.showBlockCalc
+                                      ? { background: '#059669', color: '#ffffff', borderColor: '#059669' }
+                                      : { borderColor: '#6ee7b7', color: '#047857' }),
+                                  }}
+                                  title="Convert Blocks between CBM & Loose Pieces"
+                                >
+                                  <Blocks size={12} /> CBM ↔ Pcs
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => updateItem(idx, 'showCalc', !item.showCalc)}
                                   className={item.showCalc ? 'btn-primary' : 'btn-outline'}
                                   style={{ padding: '5px 10px', fontSize: '0.72rem', gap: 4, borderRadius: 7 }}
@@ -1170,7 +1274,10 @@ export default function RecordSale() {
                                 onChange={(e) => {
                                   const newUnit = e.target.value;
                                   updateItem(idx, 'unit', newUnit);
-                                  if (newUnit === 'sqft' || newUnit === 'cft') {
+                                  if (newUnit === 'cbm') {
+                                    updateItem(idx, 'showBlockCalc', true);
+                                    updateItem(idx, 'showCalc', false);
+                                  } else if (newUnit === 'sqft' || newUnit === 'cft') {
                                     updateItem(idx, 'showCalc', true);
                                   }
                                 }}
@@ -1257,6 +1364,17 @@ export default function RecordSale() {
                               </div>
                             </div>
                           </div>
+                        )}
+
+                        {/* Two-way Block Converter (CBM <-> Loose Pieces) */}
+                        {item.showBlockCalc && (
+                          <BlockCbmConverter
+                            item={item}
+                            rate={item.sellingPrice}
+                            mode="sale"
+                            disabled={hasExchange}
+                            onApply={(patch) => applyBlockConversion(idx, patch)}
+                          />
                         )}
 
                         {/* Dimension / Area / Volume Calculator */}
@@ -1354,7 +1472,7 @@ export default function RecordSale() {
                               className="input-field"
                               data-sale-qty={idx}
                               type="number"
-                              min="0.001"
+                              min="0.0001"
                               step="any"
                               placeholder="Enter qty"
                               value={item.quantity}
@@ -1370,7 +1488,7 @@ export default function RecordSale() {
                               className="input-field"
                               type="number"
                               min="0"
-                              step="0.01"
+                              step="any"
                               placeholder="0.00"
                               value={item.sellingPrice}
                               onChange={(e) => updateItem(idx, 'sellingPrice', e.target.value)}
@@ -1521,6 +1639,19 @@ export default function RecordSale() {
                     </div>
                   </div>
                   <div>
+                    <label className="input-label" style={{ fontSize: '0.74rem' }}>Address (Optional)</label>
+                    <div style={{ position: 'relative' }}>
+                      <MapPin size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-ash)' }} />
+                      <input
+                        className="input-field"
+                        style={{ paddingLeft: 34 }}
+                        placeholder="Village / Street / Area"
+                        value={customerAddress}
+                        onChange={(e) => setCustomerAddress(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div>
                     <label className="input-label" style={{ fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: 4 }}>
                       <Calendar size={11} /> Bill Date &amp; Time
                     </label>
@@ -1550,6 +1681,7 @@ export default function RecordSale() {
                           if (found) {
                             if (!customerName && found.customerName) setCustomerName(found.customerName);
                             if (!customerPhone && found.customerPhone) setCustomerPhone(found.customerPhone);
+                            if (!customerAddress && found.customerAddress) setCustomerAddress(found.customerAddress);
                           }
                         }}
                         style={{ background: selectedCredit ? '#eff6ff' : undefined, fontSize: '0.8rem' }}
@@ -1601,6 +1733,16 @@ export default function RecordSale() {
                   </div>
                 </div>
 
+                {paymentMode === 'Cash' && (
+                  <div style={{ marginBottom: 12 }}>
+                    <CashBoxSelector
+                      value={cashBox}
+                      onChange={setCashBox}
+                      label="Cash Received In (Drawer)"
+                    />
+                  </div>
+                )}
+
                 {/* Payment Status Chips */}
                 <div style={{ marginBottom: 12 }}>
                   <label className="input-label" style={{ fontSize: '0.73rem' }}>Payment Status</label>
@@ -1643,6 +1785,52 @@ export default function RecordSale() {
                   </div>
                 </div>
 
+                {/* Delivery & Other Extra Charges (direct inputs, no checkboxes) */}
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+                    <div>
+                      <label className="input-label" style={{ fontSize: '0.73rem' }}>
+                        Delivery Charges (₹)
+                      </label>
+                      <input
+                        className="input-field"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        disabled={hasExchange}
+                        placeholder="0"
+                        value={extraDeliveryAmt}
+                        onChange={(e) => setExtraDeliveryAmt(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="input-label" style={{ fontSize: '0.73rem' }}>
+                        Other Charges (₹)
+                      </label>
+                      <input
+                        className="input-field"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        disabled={hasExchange}
+                        placeholder="0"
+                        value={extraOtherAmt}
+                        onChange={(e) => setExtraOtherAmt(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {Number(extraOtherAmt || 0) > 0 && (
+                    <input
+                      className="input-field"
+                      disabled={hasExchange}
+                      placeholder="Other charge name (e.g. Tempo / Packing / Unloading)"
+                      value={extraOtherLabel}
+                      onChange={(e) => setExtraOtherLabel(e.target.value)}
+                      style={{ fontSize: '0.75rem', padding: '6px 10px' }}
+                    />
+                  )}
+                </div>
+
                 {/* Discount + Auto Decimal Round Off */}
                 <div style={{ marginBottom: 12 }}>
                   <label className="input-label" style={{ fontSize: '0.73rem', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1652,7 +1840,7 @@ export default function RecordSale() {
                     className="input-field"
                     type="number"
                     min="0"
-                    max={subtotal || undefined}
+                    max={Number((subtotal + extraChargesTotal).toFixed(2)) || undefined}
                     step="0.01"
                     disabled={hasExchange}
                     placeholder="0"
@@ -1838,9 +2026,27 @@ export default function RecordSale() {
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem', marginBottom: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
-                    <span>Subtotal</span>
+                    <span>Items Subtotal</span>
                     <span>{fmt(subtotal)}</span>
                   </div>
+                  {(hasExchange ? Number(editingSale?.extraCharges?.packing?.amount || 0) : 0) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#7dd3fc' }}>
+                      <span>Packing Charge</span>
+                      <span>+{fmt(editingSale.extraCharges.packing.amount)}</span>
+                    </div>
+                  )}
+                  {(hasExchange ? Number(editingSale?.extraCharges?.delivery?.amount || 0) : deliveryCharge) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#7dd3fc' }}>
+                      <span>Delivery Charge</span>
+                      <span>+{fmt(hasExchange ? editingSale.extraCharges.delivery.amount : deliveryCharge)}</span>
+                    </div>
+                  )}
+                  {(hasExchange ? Number(editingSale?.extraCharges?.other?.amount || 0) : otherCharge) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#7dd3fc' }}>
+                      <span>{hasExchange ? (editingSale.extraCharges.other.label || 'Other') : (extraOtherLabel.trim() || 'Other')}</span>
+                      <span>+{fmt(hasExchange ? editingSale.extraCharges.other.amount : otherCharge)}</span>
+                    </div>
+                  )}
                   {discountAmt > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fda4af', fontWeight: 600 }}>
                       <span>Discount</span>

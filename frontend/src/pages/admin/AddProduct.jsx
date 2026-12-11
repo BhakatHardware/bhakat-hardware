@@ -137,11 +137,13 @@ export default function AddProduct() {
               <select className="input-field" value={form.unit} onChange={e => set('unit', e.target.value)} required>
                 {PRODUCT_UNITS.map(u => <option key={u.value} value={u.value} style={{ background: '#ffffff' }}>{u.label}</option>)}
               </select>
-              {(form.unit === 'sqft' || form.unit === 'cft') && (
+              {(form.unit === 'sqft' || form.unit === 'cft' || form.unit === 'cbm') && (
                 <div style={{ fontSize: '0.72rem', color: 'var(--color-lime-dark)', marginTop: 4, fontWeight: 600 }}>
                   {form.unit === 'sqft'
                     ? 'Tip: On Sale screen, enter Length × Width (e.g. 4ft × 3ft) to auto-multiply by this rate!'
-                    : 'Tip: On Sale screen, enter Length × Width × Height (or direct CFT) to auto-calculate!'}
+                    : form.unit === 'cft'
+                    ? 'Tip: On Sale screen, enter Length × Width × Height (or direct CFT) to auto-calculate!'
+                    : 'Tip: On Sale & Purchase screens, use CBM ↔ Pieces converter for bulk CBM or loose block pieces!'}
                 </div>
               )}
             </div>
